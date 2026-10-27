@@ -1,0 +1,292 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:continuum:playback-event:v1",
+  "title": "CONTINUUM normalized playback event v1",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "session_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "device_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "connector_instance_id": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "schema_version": {
+      "const": 1,
+      "type": "integer"
+    },
+    "source": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,31}$"
+    },
+    "source_item_key": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 512
+    },
+    "sequence": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 2147483647
+    },
+    "event_type": {
+      "enum": [
+        "snapshot",
+        "play",
+        "pause",
+        "heartbeat",
+        "seek",
+        "stop",
+        "end",
+        "disconnect"
+      ]
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$"
+    },
+    "observed_monotonic_ms": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "position_ms": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "maximum": 9007199254740991
+    },
+    "duration_ms": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 1,
+      "maximum": 9007199254740991
+    },
+    "playback_rate": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 16
+    },
+    "observed_state": {
+      "enum": [
+        "playing",
+        "paused",
+        "stopped",
+        "disconnected"
+      ]
+    },
+    "reason": {
+      "enum": [
+        "observed",
+        "user_action",
+        "file_changed",
+        "connection_lost",
+        "natural_end",
+        "startup"
+      ]
+    },
+    "end_evidence": {
+      "enum": [
+        "player_signal",
+        "near_end_observations"
+      ]
+    }
+  },
+  "required": [
+    "event_id",
+    "session_id",
+    "device_id",
+    "connector_instance_id",
+    "schema_version",
+    "source",
+    "source_item_key",
+    "sequence",
+    "event_type",
+    "occurred_at",
+    "observed_monotonic_ms",
+    "position_ms",
+    "duration_ms",
+    "playback_rate",
+    "observed_state",
+    "reason"
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "enum": [
+              "snapshot",
+              "heartbeat",
+              "seek"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "observed_state": {
+            "enum": [
+              "playing",
+              "paused"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "enum": [
+              "play"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "observed_state": {
+            "enum": [
+              "playing"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "enum": [
+              "pause"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "observed_state": {
+            "enum": [
+              "paused"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "enum": [
+              "stop",
+              "end"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "observed_state": {
+            "enum": [
+              "stopped"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "enum": [
+              "disconnect"
+            ]
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "observed_state": {
+            "enum": [
+              "disconnected"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "sequence": {
+            "const": 0
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "event_type": {
+            "const": "snapshot"
+          },
+          "observed_monotonic_ms": {
+            "const": 0
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "event_type": {
+            "not": {
+              "const": "snapshot"
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "event_type": {
+            "const": "end"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "end_evidence"
+        ],
+        "properties": {
+          "reason": {
+            "const": "natural_end"
+          }
+        }
+      },
+      "else": {
+        "not": {
+          "required": [
+            "end_evidence"
+          ]
+        }
+      }
+    }
+  ]
+}

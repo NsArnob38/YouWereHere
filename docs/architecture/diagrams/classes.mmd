@@ -1,0 +1,51 @@
+classDiagram
+  class PlaybackEvent {
+    +UUID event_id
+    +UUID session_id
+    +int sequence
+    +int observed_monotonic_ms
+    +int position_ms
+    +str event_type
+  }
+  class PlaybackConnector {
+    <<interface>>
+    +observe() AsyncIterator
+    +status() ConnectorStatus
+    +stop()
+  }
+  class PlaybackController {
+    <<interface>>
+    +open_and_seek(asset, position) Result
+  }
+  class SimulationConnector
+  class VLCConnector
+  class IngestPlayback {
+    +execute(event) Receipt
+  }
+  class UnitOfWork {
+    <<interface>>
+    +commit()
+    +rollback()
+  }
+  class EventRepository {
+    <<interface>>
+    +insert_if_absent(event, hash) Outcome
+  }
+  class ProjectionReducer {
+    +reduce(events, policy) SessionProjection
+  }
+  class SQLAlchemyUnitOfWork
+  class SessionProjection {
+    +int position_ms
+    +int active_time_ms
+    +bool completed
+  }
+  SimulationConnector ..|> PlaybackConnector
+  VLCConnector ..|> PlaybackConnector
+  VLCConnector ..|> PlaybackController
+  PlaybackConnector ..> PlaybackEvent : emits
+  IngestPlayback --> UnitOfWork
+  IngestPlayback --> ProjectionReducer
+  UnitOfWork --> EventRepository
+  SQLAlchemyUnitOfWork ..|> UnitOfWork
+  ProjectionReducer --> SessionProjection

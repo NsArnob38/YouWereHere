@@ -1,0 +1,33 @@
+# Runtime/private data
+.env
+.env.*
+!.env.example
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.log
+backups/
+runtime/
+secrets/
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+*.egg-info/
+# JS/Rust/build/test artifacts
+node_modules/
+dist/
+target/
+coverage/
+playwright-report/
+test-results/
+.DS_Store
+Thumbs.db

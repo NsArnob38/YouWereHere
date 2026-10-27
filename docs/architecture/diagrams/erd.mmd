@@ -1,0 +1,96 @@
+erDiagram
+  devices ||--o{ connector_instances : configures
+  devices ||--o{ source_assets : owns
+  connector_instances ||--o{ source_assets : observes
+  media_items o|--o{ playable_items : canonical_work
+  media_items o|--o{ playable_items : parent_series
+  media_items ||--o{ external_identifiers : identifies
+  playable_items ||--o{ source_assets : represented_by
+  source_assets ||--o{ playback_sessions : observed_in
+  playback_sessions ||--o{ playback_events : contains
+  playback_sessions ||--o| session_recoveries : closed_by_recovery
+  playable_items ||--o{ media_progress : has
+  devices ||--o{ media_progress : scopes
+  playback_sessions ||--o{ media_progress : latest_session
+  source_assets ||--o{ manual_matches : confirmed_by
+  playable_items ||--o{ manual_matches : selected_target
+  playable_items ||--o{ manual_matches : previous_target
+  devices {
+    TEXT id PK
+    TEXT friendly_name
+    TEXT platform
+  }
+  connector_instances {
+    TEXT id PK
+    TEXT device_id FK
+    TEXT source
+    INTEGER enabled
+  }
+  media_items {
+    TEXT id PK
+    TEXT kind
+    TEXT canonical_title
+  }
+  playable_items {
+    TEXT id PK
+    TEXT media_id FK
+    TEXT parent_media_id FK
+    TEXT kind
+    TEXT identity_status
+  }
+  external_identifiers {
+    TEXT id PK
+    TEXT media_id FK
+    TEXT provider
+    TEXT provider_item_id
+    TEXT scope
+  }
+  source_assets {
+    TEXT id PK
+    TEXT playable_id FK
+    TEXT device_id FK
+    TEXT connector_instance_id FK
+    TEXT source_key
+  }
+  playback_sessions {
+    TEXT id PK
+    TEXT source_asset_id FK
+    TEXT device_id FK
+    INTEGER first_ingest_ordinal
+    TEXT state
+    INTEGER position_ms
+    INTEGER active_time_ms
+  }
+  playback_events {
+    INTEGER ingest_ordinal PK
+    TEXT event_id UK
+    TEXT session_id FK
+    INTEGER sequence
+    TEXT payload_json
+    TEXT canonical_hash
+  }
+  session_recoveries {
+    TEXT session_id PK,FK
+    INTEGER through_sequence
+    TEXT recovered_at
+  }
+  media_progress {
+    TEXT playable_id PK,FK
+    TEXT device_id PK,FK
+    TEXT last_session_id FK
+    INTEGER position_ms
+    INTEGER completed
+    INTEGER current_session_completed
+  }
+  manual_matches {
+    TEXT id PK
+    TEXT source_asset_id FK
+    TEXT playable_id FK
+    TEXT previous_playable_id FK
+    INTEGER revision
+  }
+  projection_metadata {
+    TEXT name PK
+    INTEGER policy_version
+    TEXT status
+  }

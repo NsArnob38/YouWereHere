@@ -1,0 +1,31 @@
+stateDiagram-v2
+  [*] --> Pending: events received before sequence zero
+  [*] --> Playing: snapshot playing
+  [*] --> Paused: snapshot paused
+  Pending --> Playing: sequence zero arrives playing
+  Pending --> Paused: sequence zero arrives paused
+  Playing --> Playing: heartbeat or seek
+  Paused --> Paused: heartbeat or seek
+  Playing --> Paused: pause
+  Paused --> Playing: play
+  Playing --> Stopped: stop or file change
+  Paused --> Stopped: stop or file change
+  Playing --> Ended: end with credible evidence
+  Paused --> Ended: explicit player end signal
+  Playing --> Disconnected: disconnect
+  Paused --> Disconnected: disconnect
+  Pending --> Interrupted: backend recovery
+  Playing --> Interrupted: backend recovery
+  Paused --> Interrupted: backend recovery
+  Stopped --> [*]
+  Ended --> [*]
+  Disconnected --> [*]
+  Interrupted --> [*]
+  note right of Ended
+    Completion needs evidence.
+    Seek to end is insufficient.
+  end note
+  note right of Disconnected
+    Reconnect, new file, restart
+    create a new session UUID.
+  end note

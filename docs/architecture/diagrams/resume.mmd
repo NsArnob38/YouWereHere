@@ -1,0 +1,19 @@
+sequenceDiagram
+  actor User
+  participant UI as Desktop dashboard
+  participant API as Local use case
+  participant Store as Repositories
+  participant VLC as VLC controller
+  User->>UI: Choose Resume
+  UI->>API: Authenticated asset ID resume command
+  API->>Store: Read current mapping, path, position
+  API->>API: Validate local path and allowed control scope
+  alt Missing file or unsupported endpoint
+    API-->>UI: Actionable error, retain saved progress
+  else Valid command
+    API->>VLC: Open URI using structured arguments
+    VLC->>VLC: Wait for matching input, seek saved offset
+    VLC-->>API: Fresh observed status
+    API-->>UI: Verified position or explicit failure
+    Note over VLC,Store: Subsequent observations use ordinary ingestion
+  end

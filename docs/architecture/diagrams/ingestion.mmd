@@ -1,0 +1,32 @@
+sequenceDiagram
+  actor Producer
+  participant API as Authenticated API
+  participant Ingest as Ingestion use case
+  participant DB as SQLite UnitOfWork
+  participant Reducer as Pure reducer
+  Producer->>API: POST v1 event and scoped credential
+  API->>API: Host, Origin, size, schema, scope checks
+  alt Unauthorized or invalid
+    API-->>Producer: 401 / 403 / 413 / 422, no mutation
+  else Valid envelope
+    API->>Ingest: validated observation
+    Ingest->>DB: BEGIN and check ID/hash/sequence/binding
+    alt Identical ID and canonical content
+      DB-->>Ingest: existing receipt
+      Ingest-->>API: duplicate, no mutation
+      API-->>Producer: 200 duplicate
+    else Conflict
+      DB-->>Ingest: conflict
+      Ingest->>DB: ROLLBACK
+      API-->>Producer: 409 conflict
+    else New observation
+      Ingest->>DB: resolve asset and insert immutable event
+      Ingest->>DB: load canonical ordered session input
+      Ingest->>Reducer: events, mappings, recovery, policy
+      Reducer-->>Ingest: session and progress values
+      Ingest->>DB: write projections and COMMIT
+      DB-->>Ingest: durable receipt
+      API-->>Producer: 201 accepted
+    end
+  end
+  Note over Ingest,DB: Any failure rolls back event and projections together

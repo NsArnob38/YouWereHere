@@ -1,0 +1,18 @@
+flowchart LR
+  User[Local user] --> UI[React and TypeScript views]
+  UI --> Shell[Tauri Rust supervisor]
+  Shell -->|private bootstrap and lifetime| API[FastAPI loopback API]
+  UI -->|authenticated HTTP| API
+  API --> Intake[Ingestion use cases]
+  API --> Catalog[Catalog use cases]
+  Intake --> Rules[Pure domain and projection rules]
+  Intake --> Ports[Repository and UnitOfWork ports]
+  Catalog --> Ports
+  Repos[SQLAlchemy repositories] -.->|implement| Ports
+  Repos --> DB[(Local SQLite)]
+  Sim[Simulation adapter] --> Intake
+  VLC[VLC adapter - Phase 5] --> Intake
+  Player[Opt-in VLC HTTP endpoint] --> VLC
+  API --> Control[PlaybackController port]
+  VLC -.->|implements optional control| Control
+  Shell --> Vault[Windows credential storage]

@@ -1,0 +1,192 @@
+[
+  {
+    "name": "negative-position",
+    "event": {
+      "schema_version": 1,
+      "event_id": "10000000-0000-4000-8000-000000000000",
+      "session_id": "20000000-0000-4000-8000-000000000001",
+      "device_id": "30000000-0000-4000-8000-000000000001",
+      "connector_instance_id": "40000000-0000-4000-8000-000000000001",
+      "source": "simulation",
+      "source_item_key": "synthetic-file-001",
+      "sequence": 0,
+      "event_type": "snapshot",
+      "occurred_at": "2026-10-27T10:00:00.000Z",
+      "observed_monotonic_ms": 0,
+      "position_ms": -1,
+      "duration_ms": 1200000,
+      "playback_rate": 1.0,
+      "observed_state": "playing",
+      "reason": "startup"
+    }
+  },
+  {
+    "name": "unsupported-version",
+    "event": {
+      "schema_version": 2,
+      "event_id": "10000000-0000-4000-8000-000000000000",
+      "session_id": "20000000-0000-4000-8000-000000000001",
+      "device_id": "30000000-0000-4000-8000-000000000001",
+      "connector_instance_id": "40000000-0000-4000-8000-000000000001",
+      "source": "simulation",
+      "source_item_key": "synthetic-file-001",
+      "sequence": 0,
+      "event_type": "snapshot",
+      "occurred_at": "2026-10-27T10:00:00.000Z",
+      "observed_monotonic_ms": 0,
+      "position_ms": 0,
+      "duration_ms": 1200000,
+      "playback_rate": 1.0,
+      "observed_state": "playing",
+      "reason": "startup"
+    }
+  },
+  {
+    "name": "bad-state",
+    "event": {
+      "schema_version": 1,
+      "event_id": "10000000-0000-4000-8000-000000000000",
+      "session_id": "20000000-0000-4000-8000-000000000001",
+      "device_id": "30000000-0000-4000-8000-000000000001",
+      "connector_instance_id": "40000000-0000-4000-8000-000000000001",
+      "source": "simulation",
+      "source_item_key": "synthetic-file-001",
+      "sequence": 0,
+      "event_type": "snapshot",
+      "occurred_at": "2026-10-27T10:00:00.000Z",
+      "observed_monotonic_ms": 0,
+      "position_ms": 0,
+      "duration_ms": 1200000,
+      "playback_rate": 1.0,
+      "observed_state": "stopped",
+      "reason": "startup"
+    }
+  },
+  {
+    "name": "extra-secret",
+    "event": {
+      "schema_version": 1,
+      "event_id": "10000000-0000-4000-8000-000000000000",
+      "session_id": "20000000-0000-4000-8000-000000000001",
+      "device_id": "30000000-0000-4000-8000-000000000001",
+      "connector_instance_id": "40000000-0000-4000-8000-000000000001",
+      "source": "simulation",
+      "source_item_key": "synthetic-file-001",
+      "sequence": 0,
+      "event_type": "snapshot",
+      "occurred_at": "2026-10-27T10:00:00.000Z",
+      "observed_monotonic_ms": 0,
+      "position_ms": 0,
+      "duration_ms": 1200000,
+      "playback_rate": 1.0,
+      "observed_state": "playing",
+      "reason": "startup",
+      "password": "synthetic-forbidden"
+    }
+  },
+  {
+    "name": "zero-duration",
+    "event": {
+      "schema_version": 1,
+      "event_id": "10000000-0000-4000-8000-000000000000",
+      "session_id": "20000000-0000-4000-8000-000000000001",
+      "device_id": "30000000-0000-4000-8000-000000000001",
+      "connector_instance_id": "40000000-0000-4000-8000-000000000001",
+      "source": "simulation",
+      "source_item_key": "synthetic-file-001",
+      "sequence": 0,
+      "event_type": "snapshot",
+      "occurred_at": "2026-10-27T10:00:00.000Z",
+      "observed_monotonic_ms": 0,
+      "position_ms": 0,
+      "duration_ms": 0,
+      "playback_rate": 1.0,
+      "observed_state": "playing",
+      "reason": "startup"
+    }
+  },
+  {
+    "name": "snapshot-nonzero",
+    "event": {
+      "schema_version": 1,
+      "event_id": "10000000-0000-4000-8000-000000000000",
+      "session_id": "20000000-0000-4000-8000-000000000001",
+      "device_id": "30000000-0000-4000-8000-000000000001",
+      "connector_instance_id": "40000000-0000-4000-8000-000000000001",
+      "source": "simulation",
+      "source_item_key": "synthetic-file-001",
+      "sequence": 1,
+      "event_type": "snapshot",
+      "occurred_at": "2026-10-27T10:00:00.000Z",
+      "observed_monotonic_ms": 0,
+      "position_ms": 0,
+      "duration_ms": 1200000,
+      "playback_rate": 1.0,
+      "observed_state": "playing",
+      "reason": "startup"
+    }
+  },
+  {
+    "name": "missing-end-evidence",
+    "event": {
+      "schema_version": 1,
+      "event_id": "10000000-0000-4000-8000-000000000000",
+      "session_id": "20000000-0000-4000-8000-000000000001",
+      "device_id": "30000000-0000-4000-8000-000000000001",
+      "connector_instance_id": "40000000-0000-4000-8000-000000000001",
+      "source": "simulation",
+      "source_item_key": "synthetic-file-001",
+      "sequence": 1,
+      "event_type": "end",
+      "occurred_at": "2026-10-27T10:00:00.000Z",
+      "observed_monotonic_ms": 0,
+      "position_ms": 0,
+      "duration_ms": 1200000,
+      "playback_rate": 1.0,
+      "observed_state": "stopped",
+      "reason": "natural_end"
+    }
+  },
+  {
+    "name": "boolean-position",
+    "event": {
+      "schema_version": 1,
+      "event_id": "10000000-0000-4000-8000-000000000000",
+      "session_id": "20000000-0000-4000-8000-000000000001",
+      "device_id": "30000000-0000-4000-8000-000000000001",
+      "connector_instance_id": "40000000-0000-4000-8000-000000000001",
+      "source": "simulation",
+      "source_item_key": "synthetic-file-001",
+      "sequence": 0,
+      "event_type": "snapshot",
+      "occurred_at": "2026-10-27T10:00:00.000Z",
+      "observed_monotonic_ms": 0,
+      "position_ms": true,
+      "duration_ms": 1200000,
+      "playback_rate": 1.0,
+      "observed_state": "playing",
+      "reason": "startup"
+    }
+  },
+  {
+    "name": "bad-date",
+    "event": {
+      "schema_version": 1,
+      "event_id": "10000000-0000-4000-8000-000000000000",
+      "session_id": "20000000-0000-4000-8000-000000000001",
+      "device_id": "30000000-0000-4000-8000-000000000001",
+      "connector_instance_id": "40000000-0000-4000-8000-000000000001",
+      "source": "simulation",
+      "source_item_key": "synthetic-file-001",
+      "sequence": 0,
+      "event_type": "snapshot",
+      "occurred_at": "2026-02-30T10:00:00.000Z",
+      "observed_monotonic_ms": 0,
+      "position_ms": 0,
+      "duration_ms": 1200000,
+      "playback_rate": 1.0,
+      "observed_state": "playing",
+      "reason": "startup"
+    }
+  }
+]
