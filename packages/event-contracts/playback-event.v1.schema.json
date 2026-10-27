@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:continuum:playback-event:v1",
-  "title": "CONTINUUM normalized playback event v1",
+  "$id": "urn:mediamark:playback-event:v1",
+  "title": "MediaMark normalized playback event v1",
   "type": "object",
   "additionalProperties": false,
   "properties": {

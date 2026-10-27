@@ -1,8 +1,8 @@
-# CONTINUUM
+# MediaMark
 
 Local-first personal media tracking for Windows. The first working milestone is automatic VLC tracking, durable progress, a desktop dashboard, and user-initiated resume.
 
-**Status: Phase 1 design artifacts prepared; application functionality is not implemented.** The [project blueprint](CONTINUUM_CODEX_PROJECT.md) is the primary specification. No dependencies, runtime services, or external integrations are installed by this scaffold.
+**Status: Phase 1 design artifacts prepared; application functionality is not implemented.** The [project blueprint](MEDIAMARK_CODEX_PROJECT.md) is the primary specification. No dependencies, runtime services, or external integrations are installed by this scaffold.
 
 Start here:
 

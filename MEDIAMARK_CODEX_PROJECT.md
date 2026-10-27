@@ -1,10 +1,10 @@
-# CONTINUUM — Codex Project Blueprint
+# MediaMark — Codex Project Blueprint
 
 > Status: Pre-implementation specification · Project: CSE327 Software Engineering + personal long-term application · Initial target: Windows desktop, local-first · Ultimate target: Windows + browser extension + Android + optional sync
 
 ## 1. Product vision
 
-CONTINUUM is a **local-first personal media operating system** that remembers what I watch and listen to across supported apps, identifies the media, preserves playback progress and history, and helps me rediscover shows, films, videos, and music. This is a **private personal-use application, not a commercial platform**.
+MediaMark is a **local-first personal media operating system** that remembers what I watch and listen to across supported apps, identifies the media, preserves playback progress and history, and helps me rediscover shows, films, videos, and music. This is a **private personal-use application, not a commercial platform**.
 
 The ultimate scope includes:
 - Unified anime/movie/TV/YouTube/music library and activity timeline
@@ -73,7 +73,7 @@ Favor a modular monolith over microservices for the first release. Use interface
 ## 5. Suggested repository layout
 
 ```text
-continuum/
+mediamark/
 ├── README.md
 ├── AGENTS.md
 ├── docs/
@@ -89,7 +89,7 @@ continuum/
 │   └── android/                 # Later
 ├── backend/
 │   ├── pyproject.toml
-│   ├── continuum/
+│   ├── mediamark/
 │   │   ├── api/
 │   │   ├── core/
 │   │   ├── domain/
@@ -221,7 +221,7 @@ After completing and reviewing Phase 1 specifications:
 ## 11. Codex workflow / working agreement
 
 For each task:
-1. Read `CONTINUUM_CODEX_PROJECT.md`, `AGENTS.md`, existing ADRs and relevant module docs.
+1. Read `MEDIAMARK_CODEX_PROJECT.md`, `AGENTS.md`, existing ADRs and relevant module docs.
 2. Summarize the goal and propose a brief file-level plan.
 3. Implement **one bounded work item** with minimal coherent changes.
 4. Add/update tests and documentation.
@@ -244,7 +244,7 @@ For each task:
 ## 12. Definition of success
 
 ### First demonstrable release
-A Windows user launches CONTINUUM, plays a video in VLC, sees a correctly recorded playback session and progress, closes/reopens CONTINUUM, and resumes from the saved position. Data remains local. Tests pass. External metadata is optional.
+A Windows user launches MediaMark, plays a video in VLC, sees a correctly recorded playback session and progress, closes/reopens MediaMark, and resumes from the saved position. Data remains local. Tests pass. External metadata is optional.
 
 ### Ultimate release
 All enabled supported connectors report reliably; Windows and Android synchronize with conflict recovery; data is exportable and restorable; media relationships and insights are useful; continuity answers rely on evidence with spoiler boundaries; the system is usable offline for its core features.

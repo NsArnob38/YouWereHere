@@ -3,7 +3,7 @@
 Phase 2 creates `pyproject.toml`, the package, migrations, and test tree. Planned runtime layout:
 
 ```text
-continuum/
+mediamark/
   api/                 # HTTP DTOs, auth, errors, versioned routers
   core/                # composition root, configuration, lifecycle
   domain/              # pure identities, event invariants, state rules, ports

@@ -1,6 +1,6 @@
-# CONTINUUM engineering instructions
+# MediaMark engineering instructions
 
-1. Read `CONTINUUM_CODEX_PROJECT.md` in full, this file, existing ADRs, and the relevant contract/module documents before work. The blueprint is the primary specification; record reconciliations in ADRs rather than silently changing scope.
+1. Read `MEDIAMARK_CODEX_PROJECT.md` in full, this file, existing ADRs, and the relevant contract/module documents before work. The blueprint is the primary specification; record reconciliations in ADRs rather than silently changing scope.
 2. State the bounded goal and a brief file-level plan before editing. Default to the next ready backlog item, not the ultimate roadmap. Phase 1 is design only; Phase 2 must follow `docs/planning/PHASE_2.md`.
 3. Use Python 3.12+, FastAPI, Pydantic, SQLAlchemy 2/Alembic, SQLite; React/TypeScript/Vite/Tailwind in Tauri 2. Evaluate Windows prerequisites and lock compatible dependency versions when scaffolding. Do not assume system Python ships with the app.
 4. Follow SOLID: small cohesive modules, explicit typed boundary protocols, composition over inheritance, injected clocks/IDs/storage/transports. Keep `domain` pure. Platform parsing, HTTP, ORM, and UI types must not leak into domain rules. Do not create speculative abstractions for future sources.

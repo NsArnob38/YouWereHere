@@ -4,7 +4,7 @@ Version 0.1 — 2026-10-27 — Phase 1 design baseline, pending implementation e
 
 ## Purpose, actors, and scope
 
-CONTINUUM is a private, single-user, Windows desktop media history and progress system. The local user enables collection, confirms identities, views activity, and requests resume. VLC is an external player, the simulation connector is a development actor, and optional metadata providers are untrusted external dependencies. No account or internet connection is needed for the first milestone.
+MediaMark is a private, single-user, Windows desktop media history and progress system. The local user enables collection, confirms identities, views activity, and requests resume. VLC is an external player, the simulation connector is a development actor, and optional metadata providers are untrusted external dependencies. No account or internet connection is needed for the first milestone.
 
 The first milestone spans Phases 2–5: observe a local VLC file, persist sessions/progress, display a functional dashboard, restart safely, and reopen at a saved position. Phase 2 delivers a synthetic rehearsal of that path. Phase 3 adds offline catalog and confirmation first; provider enrichment may follow without blocking Phase 5. Phase 4 hardens events; Phase 5 proves VLC behavior. This resolves the overlapping phase table and first coding slice in blueprint sections 9–10; see ADR-004.
 
@@ -63,6 +63,6 @@ Priority: Must blocks the stated phase gate; Should may be deferred with a recor
 
 ## Assumptions and exclusions
 
-One local Windows user/device and one configured VLC endpoint are supported first. Multiple simultaneous VLC instances must be detected/reported as unsupported or explicitly configured in a later item; never silently merge them. Playback in a minimized player counts when fresh evidence shows playing; time spent paused, disconnected, or unobserved does not. Tracking while CONTINUUM is closed is outside the first milestone.
+One local Windows user/device and one configured VLC endpoint are supported first. Multiple simultaneous VLC instances must be detected/reported as unsupported or explicitly configured in a later item; never silently merge them. Playback in a minimized player counts when fresh evidence shows playing; time spent paused, disconnected, or unobserved does not. Tracking while MediaMark is closed is outside the first milestone.
 
 No AI, sync server, Android, Spotify OAuth, automatic catalog matching, discovery, notes, or broad media scanning in Phase 2. Ultimate scope remains in the blueprint and backlog; it is not acceptance for the first demo. Completion confidence, local identity limitations and packaging risks are recorded in [RISKS](../planning/RISKS.md). [TEST_PLAN](../testing/TEST_PLAN.md) maps requirements to verification.

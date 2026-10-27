@@ -21,7 +21,7 @@ Recorded 2026-10-27. These are design limitations/questions, not claims that an 
 
 ## Defaults that permit incremental implementation
 
-- Track only while CONTINUUM runs; disabling connection stops polling. Background/tray collection requires an explicit future requirement.
+- Track only while MediaMark runs; disabling connection stops polling. Background/tray collection requires an explicit future requirement.
 - One configured VLC HTTP endpoint; local files first. No automatic remote streams or library scanning.
 - Default 1 s poll, 2 s dashboard refresh, 5 s maximum interval credit; 2 s media-time tolerance. These are testable policy v1 values, adjustable only with evidence and versioned replay.
 - Natural end alone may mark a session complete only under the documented evidence rule; stop and near-end position alone do not. Ambiguous end remains incomplete.

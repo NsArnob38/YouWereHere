@@ -1,6 +1,6 @@
 # Phase 1 completion and validation record
 
-Date: 2026-10-27. Scope: requirements and architecture only. The blueprint was read in full and retained unchanged. No application service, UI, migration, connector or packaging functionality is implemented.
+Date: 2026-10-27. Scope: requirements and architecture only. The blueprint was read in full; its project name and planned package name were subsequently updated to MediaMark and `mediamark`. No application service, UI, migration, connector or packaging functionality is implemented.
 
 ## Deliverables
 
@@ -29,10 +29,10 @@ Executed on Windows using Python 3.11.9 for artifact validation only (not the ba
 | `node scripts/validate_mermaid.mjs <temporary-node_modules>` | PASS: six Mermaid sources parse (class, component, ERD, two sequences, state). Syntax only; diagrams have not been rendered or visually reviewed. |
 | Full-file whitespace check | PASS: 33 text files checked, zero trailing-whitespace findings. `git diff --check` alone does not cover the new untracked files. |
 
-Mermaid and jsdom were installed only in `%TEMP%/continuum-phase1-mermaid` for validation, not as application dependencies. Reproduce with:
+Mermaid and jsdom were installed in a temporary directory for validation, not as application dependencies. The reproduction command below uses a MediaMark-specific temporary directory. Reproduce with:
 
 ```powershell
-$mermaidCheckDir = Join-Path $env:TEMP 'continuum-phase1-mermaid'
+$mermaidCheckDir = Join-Path $env:TEMP 'mediamark-phase1-mermaid'
 npm.cmd install --prefix $mermaidCheckDir --no-audit --no-fund --package-lock=false mermaid@11.17.2 jsdom@26
 node scripts/validate_mermaid.mjs (Join-Path $mermaidCheckDir 'node_modules')
 python scripts/validate_phase1.py
