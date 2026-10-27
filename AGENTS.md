@@ -1,7 +1,7 @@
 # MediaMark engineering instructions
 
 1. Read `MEDIAMARK_CODEX_PROJECT.md` in full, this file, existing ADRs, and the relevant contract/module documents before work. The blueprint is the primary specification; record reconciliations in ADRs rather than silently changing scope.
-2. State the bounded goal and a brief file-level plan before editing. Default to the next ready backlog item, not the ultimate roadmap. Phase 1 is design only; Phase 2 must follow `docs/planning/PHASE_2.md`.
+2. State the bounded goal and a brief file-level plan before editing. Default to the next ready backlog item, not the ultimate roadmap. Phase 2 has started with prerequisite/manifests work; follow `docs/planning/PHASE_2.md` and the current status in `docs/planning/PHASE_2_PROGRESS.md`.
 3. Use Python 3.12+, FastAPI, Pydantic, SQLAlchemy 2/Alembic, SQLite; React/TypeScript/Vite/Tailwind in Tauri 2. Evaluate Windows prerequisites and lock compatible dependency versions when scaffolding. Do not assume system Python ships with the app.
 4. Follow SOLID: small cohesive modules, explicit typed boundary protocols, composition over inheritance, injected clocks/IDs/storage/transports. Keep `domain` pure. Platform parsing, HTTP, ORM, and UI types must not leak into domain rules. Do not create speculative abstractions for future sources.
 5. Preserve offline operation. No cloud dependencies, telemetry, background collection, or external history transmission without explicit user authorization. Enable each connector explicitly. Treat titles, paths, URLs, history, and secrets as private.

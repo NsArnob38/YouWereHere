@@ -6,6 +6,8 @@ Goal: a runnable local desktop foundation that proves synthetic playback -> dura
 
 Use Phase 1 requirements, ADRs and contracts as the baseline. Resolve prerequisite/version choices with local checks; install nothing globally merely to satisfy a scaffold. Initial inspection: default Python 3.11.9, launcher also lists 3.14, Node 22.22.2, npm 10.9.7, Git 2.53; rustc/cargo absent from PATH. MSVC, WebView2 and VLC versions not yet verified. Python 3.11 must not become the backend target. Prefer a supported tested Python minor >=3.12 with pinned package compatibility; record selection before adding dependencies.
 
+Current findings are recorded in [PHASE_2_PROGRESS](PHASE_2_PROGRESS.md). B-010 and local B-012 API/security work are complete. B-011's clean-VM and visual/window-close evidence remains open. Python 3.14.2 and Rust 1.99.1/MSVC are the verified baseline. Follow [setup](../development/SETUP.md) for locked dependencies and native/browser commands. B-013 storage/migrations is next.
+
 ## Ordered bounded changes
 
 1. **B-010 prerequisites and manifests.** Inspect Rust/MSVC/WebView2 and interpreter availability; select versions. Create `backend/pyproject.toml`, a reproducible Python lock, `apps/desktop/package.json` and npm lock, TypeScript/Vite/Tailwind configs. Add backend package and test tree only as used. Gate: dependency resolution and interpreter/tool versions recorded. No real connectors yet.

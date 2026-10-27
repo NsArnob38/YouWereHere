@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main-status",
+  "description": "Local main window can read sanitized service lifecycle status only.",
+  "windows": ["main"],
+  "permissions": ["allow-local-service-status", "allow-local-api-bootstrap"]
+}

@@ -5,9 +5,9 @@ All entries are unimplemented unless explicitly marked otherwise. Priority P0 bl
 | ID | Priority / phase / size | Deliverable and acceptance | Depends on | Requirements |
 |---|---|---|---|---|
 | B-001 | P0 / 1 / L | Design baseline, diagrams, executable contract/DDL and validation record. Prepared in this iteration; runtime gates remain open. | — | All design coverage |
-| B-010 | P0 / 2 / S | Select Python >=3.12, verify Node/Rust/MSVC/WebView2; record versions, scaffold tool-compatible pinned dependencies. | B-001 | NFR-007,008 |
-| B-011 | P0 / 2 / M | Frozen Python sidecar feasibility, readiness and owned shutdown on clean Windows without Python; record failures explicitly. | B-010 | FR-001, NFR-008,010 |
-| B-012 | P0 / 2 / M | FastAPI health/ready, private bootstrap, token/Host/Origin checks; negative tests create no DB writes. | B-010 | FR-001,013, NFR-002 |
+| B-010 | P0 / 2 / S | DONE: Python/Node selected; locked dependencies, backend package and browser build verified; MSVC/SDK/WebView2 found. Project-local Rust 1.99.1 installed/pinned; MSVC link probe passes. See PHASE_2_PROGRESS.md. | B-001 | NFR-007,008 |
+| B-011 | P0 / 2 / M | LOCAL SPIKE VERIFIED: frozen sidecar, native release build, bounded owned lifecycle and relocated PATH-isolated process smoke pass. Clean-VM and visual normal-window-close gates remain OPEN; see B011_SIDECAR_REPORT.md. | B-010 | FR-001, NFR-008,010 |
+| B-012 | P0 / 2 / M | DONE locally: FastAPI health/scoped ready, protocol-v2 bound-port bootstrap, exact origin/Host, body/header/rate limits and sanitized errors. Denied requests never reach a test mutation handler; no DB exists yet. See B012_API_REPORT.md. | B-010 | FR-001,013, NFR-002 |
 | B-013 | P0 / 2 / M | SQLite/UoW/Alembic 0001 and backup recovery; upgrade, FK, rollback and restore tests. | B-010 | FR-014, NFR-004 |
 | B-014 | P0 / 2 / S | Pydantic event model mirrors shared schema; positive/negative fixtures and canonical hash tests. | B-012 | FR-003, NFR-007 |
 | B-015 | P0 / 2 / M | Atomic idempotent intake, source provisioning and minimal reducer; retry/conflict/rollback fixtures. | B-013,014 | FR-003,004 |
@@ -31,4 +31,4 @@ All entries are unimplemented unless explicitly marked otherwise. Priority P0 bl
 | B-110 | P2 / 11 / L | Discovery graph/analytics reconciliation, no fabricated metrics. | Tracking stable | Future blueprint |
 | B-120 | P2 / 12 / L | Packaging hardening, privacy/export/delete/restore controls and release test gates. | Prior enabled features | FR-014, NFR-008,012 |
 
-Phase 2 work queue: B-010 -> B-011 feasibility -> B-012/B-013 -> B-014 -> B-015 -> B-016 -> B-017 -> B-018 -> B-019. Dependency-independent items may be scheduled separately; no schedule or staffing promise is implied. First implementation task is B-010 only; do not begin actual VLC until B-040.
+Phase 2 work queue: B-013 storage -> B-014 -> B-015 -> B-016 -> B-017 -> B-018 -> B-019. B-011's clean-machine/visual evidence remains open alongside this queue and blocks packaging completion claims. See [current progress](PHASE_2_PROGRESS.md); do not begin actual VLC until B-040.

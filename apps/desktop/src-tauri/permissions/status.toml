@@ -1,0 +1,9 @@
+[[permission]]
+identifier = "allow-local-service-status"
+description = "Read sanitized local service status; cannot spawn processes or access credentials."
+commands.allow = ["sidecar_status"]
+
+[[permission]]
+identifier = "allow-local-api-bootstrap"
+description = "Obtain the runtime-only local API connection for the trusted main window."
+commands.allow = ["api_bootstrap"]

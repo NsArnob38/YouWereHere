@@ -2,6 +2,10 @@
 
 Phase 1 validates design artifacts only. The application test suites below are planned. Synthetic fixtures contain no real user activity. Every implementation item updates this matrix and records commands/environment/results; a mock contract is not evidence of live integration.
 
+Current B-011 implementation evidence is in [the sidecar report](../planning/B011_SIDECAR_REPORT.md): Python protocol/frozen/native-process checks, Rust ownership/failure tests and mocked frontend lifecycle UI tests exist. The matrix below remains the complete target; do not interpret those narrow checks as satisfying API/storage/media/clean-VM gates.
+
+B-012 adds [API/security evidence](../planning/B012_API_REPORT.md): Host/Origin/auth/scope, framing/size/time/rate, redacted errors and live source/frozen HTTP tests. Source protocol tests inject a service factory and need no sockets; live integration tests prove the actual listener separately. Native portable smoke verifies IPv4 loopback and exact production Origin policy. Database writes cannot be tested until B-013; the denial test currently asserts that a test mutation handler is never reached. The full matrix still includes unimplemented behavior.
+
 | Test group | Requirements | Evidence / tool / gate |
 |---|---|---|
 | Design artifacts | All design outputs | Python script validates JSON Schema, valid/invalid fixtures, DDL constraints and internal links; Mermaid parser check separately, P1. |

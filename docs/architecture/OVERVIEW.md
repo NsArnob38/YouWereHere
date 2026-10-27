@@ -38,6 +38,8 @@ Deferred continuity/discovery/analytics/sync are logical boundaries only; create
 4. Connector submits normalized observations through the same ingestion use case used by HTTP (not necessarily a loopback round trip). Transaction resolves/provisions identity, inserts event, recomputes affected projections and commits before acknowledgement.
 5. On shutdown stop intake, stop adapters, drain committed work, terminate owned backend gracefully then bounded kill. Never kill unrelated Python/VLC processes. Crashes are reconciled on the next launch with no fabricated intervals.
 
+B-012 implements [private protocol v2](SIDECAR_PROTOCOL.md) and the [authenticated API boundary](API_SECURITY.md). The frozen service acknowledges its real loopback port after HTTP startup, deriving one exact Origin from completed main-webview navigation. The desktop client checks authenticated readiness. Storage remains not configured, with no collection or single-instance enforcement. B-013/018 complete storage readiness and the remaining lifecycle flow above.
+
 ## HTTP design (planned)
 
 `GET /health` gives minimal liveness only; all other routes including `/api/v1/ready` require auth. The public health response contains no DB path, version details, history or secrets. Planned routes:

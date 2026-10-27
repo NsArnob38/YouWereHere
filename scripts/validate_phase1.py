@@ -129,7 +129,7 @@ def validate_database() -> None:
 def validate_links_and_diagram_inventory() -> None:
     count = 0
     for path in ROOT.rglob("*.md"):
-        if any(part in {".git", "node_modules", ".venv"} for part in path.parts):
+        if any(part in {".git", "node_modules", ".venv", "runtime", "dist", "target"} for part in path.parts):
             continue
         for match in re.finditer(r"\[[^\]]*\]\(([^)]+)\)", path.read_text("utf-8")):
             target = match.group(1).split("#", 1)[0]
@@ -147,4 +147,4 @@ if __name__ == "__main__":
     validate_contract()
     validate_database()
     validate_links_and_diagram_inventory()
-    print(f"PASS: {CHECKS} artifact checks. Runtime functionality is unimplemented.")
+    print(f"PASS: {CHECKS} artifact checks. Application behavior is not validated by this script.")
