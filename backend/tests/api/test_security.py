@@ -17,8 +17,12 @@ AUTH = {"Authorization": f"Bearer {TOKEN}"}
 POLICY = SecurityPolicy(port=43123, origin=ORIGIN, credential=Credential(TOKEN))
 
 
+def app_with_storage(policy, **kwargs):
+    return create_app(policy, storage_probe=lambda: True, **kwargs)
+
+
 def request(method="GET", path="/api/v1/ready", *, app=None, headers=None, content=None):
-    app = app or create_app(POLICY)
+    app = app or app_with_storage(POLICY)
 
     async def run():
         async with app.router.lifespan_context(app):
@@ -47,7 +51,7 @@ def test_health_is_minimal_but_ready_requires_authentication():
     assert denied.headers["www-authenticate"] == "Bearer"
     assert request(headers=AUTH).json() == {
         "status": "ready",
-        "components": {"api": "ready", "storage": "not_configured"},
+        "components": {"api": "ready", "storage": "ready"},
     }
 
 
@@ -73,7 +77,7 @@ def test_origin_allowlist_is_exact_and_per_process(origin):
 
 
 def test_explicit_development_policy_does_not_allow_production_origin():
-    app = create_app(replace(POLICY, origin="http://127.0.0.1:1420"))
+    app = app_with_storage(replace(POLICY, origin="http://127.0.0.1:1420"))
     assert request(app=app, headers={**AUTH, "Origin": "http://127.0.0.1:1420"}).status_code == 200
     assert_error(request(app=app, headers={**AUTH, "Origin": ORIGIN}), 403, "origin_denied")
 
@@ -141,12 +145,12 @@ def test_invalid_preflight_never_enables_cross_origin_access(changes):
 
 
 def test_authentication_does_not_imply_scope_permission():
-    app = create_app(replace(POLICY, credential=Credential(TOKEN, frozenset())))
+    app = app_with_storage(replace(POLICY, credential=Credential(TOKEN, frozenset())))
     assert_error(request(app=app, headers=AUTH), 403, "scope_denied")
 
 
 def test_denied_requests_never_reach_a_mutation_handler():
-    app = create_app(POLICY)
+    app = app_with_storage(POLICY)
     calls = []
 
     @app.post("/test-only-mutation")
@@ -193,7 +197,7 @@ def test_forwarded_headers_cannot_override_the_validated_host():
 
 
 def test_errors_do_not_echo_input_or_exception_details(caplog):
-    app = create_app(POLICY)
+    app = app_with_storage(POLICY)
 
     class Input(BaseModel):
         position: int
@@ -238,7 +242,7 @@ def test_query_tokens_are_never_an_authentication_path():
 
 def test_token_bucket_has_bounded_state_and_recovers_after_refill():
     now = [0.0]
-    app = create_app(replace(POLICY, burst=2, requests_per_second=1), clock=lambda: now[0])
+    app = app_with_storage(replace(POLICY, burst=2, requests_per_second=1), clock=lambda: now[0])
     assert request(app=app, headers=AUTH).status_code == 200
     assert request(app=app, headers=AUTH).status_code == 200
     limited = request(app=app, headers=AUTH)
@@ -249,7 +253,7 @@ def test_token_bucket_has_bounded_state_and_recovers_after_refill():
 
 
 def test_ready_before_lifespan_start_returns_503():
-    app = create_app(POLICY)
+    app = app_with_storage(POLICY)
 
     async def run():
         async with httpx.AsyncClient(
@@ -260,9 +264,31 @@ def test_ready_before_lifespan_start_returns_503():
     assert_error(asyncio.run(run()), 503, "not_ready")
 
 
+@pytest.mark.parametrize("probe", [None, lambda: False])
+def test_storage_must_be_configured_and_healthy_before_ready(probe):
+    app = create_app(POLICY, storage_probe=probe)
+    assert_error(request(app=app, headers=AUTH), 503, "storage_not_ready")
+
+
+def test_storage_probe_failure_is_sanitized_and_does_not_block_the_event_loop():
+    import threading
+
+    owner = threading.get_ident()
+    observed = []
+
+    def probe():
+        observed.append(threading.get_ident())
+        raise RuntimeError("private-database-path")
+
+    response = request(app=create_app(POLICY, storage_probe=probe), headers=AUTH)
+    assert_error(response, 503, "storage_not_ready")
+    assert "private-database-path" not in response.text
+    assert observed and observed[0] != owner
+
+
 def test_streamed_body_limits_timeout_and_remote_client_are_checked_before_routing():
     async def raw(chunks, *, client=("127.0.0.1", 1234), extra=(), delay=0):
-        app = create_app(replace(POLICY, body_timeout=0.01))
+        app = app_with_storage(replace(POLICY, body_timeout=0.01))
         messages = []
         position = 0
 

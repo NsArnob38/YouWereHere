@@ -1,5 +1,5 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LocalServiceStatus } from "./LocalServiceStatus";
 
@@ -12,12 +12,20 @@ beforeEach(() => {
     ? { base_url: "http://127.0.0.1:43123", token: "a".repeat(64) }
     : { phase: "ready", error_code: null });
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, json: async () => ({
-    status: "ready", components: { api: "ready", storage: "not_configured" },
+    status: "ready", components: { api: "ready", storage: "ready" },
   }) }));
 });
 afterEach(() => { vi.useRealTimers(); vi.resetAllMocks(); vi.unstubAllGlobals(); });
 
 describe("local service lifecycle", () => {
+  it("retries through the restricted owned-service command", async () => {
+    vi.mocked(invoke).mockImplementation(async (command) => command === "sidecar_status"
+      ? { phase: "failed", error_code: "sidecar_exited" } : undefined);
+    render(<LocalServiceStatus />);
+    await act(async () => {});
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Restart local service" })));
+    expect(invoke).toHaveBeenCalledWith("restart_sidecar");
+  });
   it("identifies browser preview without invoking native commands", () => {
     vi.mocked(isTauri).mockReturnValue(false);
     render(<LocalServiceStatus />);
@@ -66,5 +74,16 @@ describe("local service lifecycle", () => {
     render(<LocalServiceStatus />);
     await act(async () => {});
     expect(screen.getByRole("status")).toHaveTextContent("Unavailable");
+  });
+
+  it.each([
+    ["storage_in_use", "Close the other instance"],
+    ["storage_unavailable", "recovery guide"],
+  ])("shows an actionable storage failure: %s", async (error_code, message) => {
+    vi.mocked(invoke).mockResolvedValue({ phase: "failed", error_code });
+    render(<LocalServiceStatus />);
+    await act(async () => {});
+    expect(screen.getByRole("status")).toHaveTextContent(message);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

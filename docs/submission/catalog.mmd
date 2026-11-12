@@ -1,0 +1,56 @@
+erDiagram
+MediaItem o|--o{ PlayableItem : canonical_work
+MediaItem o|--o{ PlayableItem : parent_series
+MediaItem ||--o{ ExternalIdentifier : identifies
+PlayableItem ||--o{ SourceAsset : represented_by
+Device ||--o{ ConnectorInstance : configures
+Device ||--o{ SourceAsset : owns
+ConnectorInstance ||--o{ SourceAsset : observes
+SourceAsset ||--o{ ManualMatch : confirmed_by
+PlayableItem ||--o{ ManualMatch : selected_target
+PlayableItem o|--o{ ManualMatch : previous_target
+MediaItem {
+  UUID id PK
+  string canonical_title
+  string kind
+}
+PlayableItem {
+  UUID id PK
+  UUID media_id FK
+  UUID parent_media_id FK
+  int season_number
+  int episode_number
+  string identity_status
+}
+SourceAsset {
+  UUID id PK
+  UUID playable_id FK
+  UUID device_id FK
+  UUID connector_id FK
+  string source_key
+  string file_path
+}
+ExternalIdentifier {
+  UUID id PK
+  UUID media_id FK
+  string provider
+  string provider_id
+  string scope
+}
+Device {
+  UUID id PK
+  string platform
+}
+ConnectorInstance {
+  UUID id PK
+  UUID device_id FK
+  string source
+  bool enabled
+}
+ManualMatch {
+  UUID id PK
+  UUID asset_id FK
+  UUID target_playable_id FK
+  UUID previous_target_id FK
+  int revision
+}

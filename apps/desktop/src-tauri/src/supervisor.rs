@@ -25,6 +25,8 @@ pub enum LifecycleError {
     InvalidReadiness,
     ChildExited,
     UnsupportedOrigin,
+    StorageInUse,
+    StorageUnavailable,
 }
 
 impl LifecycleError {
@@ -38,6 +40,8 @@ impl LifecycleError {
             Self::InvalidReadiness => "invalid_readiness",
             Self::ChildExited => "sidecar_exited",
             Self::UnsupportedOrigin => "unsupported_origin",
+            Self::StorageInUse => "storage_in_use",
+            Self::StorageUnavailable => "storage_unavailable",
         }
     }
 }
@@ -52,6 +56,18 @@ struct Ready {
     process_id: u32,
     frozen: bool,
     port: u16,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Failed {
+    protocol_version: u32,
+    #[serde(rename = "type")]
+    kind: String,
+    nonce: String,
+    process_id: u32,
+    frozen: bool,
+    error_code: String,
 }
 
 #[derive(Clone, Serialize)]
@@ -83,30 +99,40 @@ fn random_hex() -> Result<String, LifecycleError> {
 }
 
 impl OwnedSidecar {
-    pub fn start(path: &Path, timeout: Duration) -> Result<Self, LifecycleError> {
-        Self::start_with_origin(path, timeout, "http://tauri.localhost")
+    pub fn start(path: &Path, timeout: Duration, data_dir: &Path) -> Result<Self, LifecycleError> {
+        Self::start_with_origin(path, timeout, "http://tauri.localhost", data_dir)
     }
 
     pub fn start_with_origin(
         path: &Path,
         timeout: Duration,
         origin: &str,
+        data_dir: &Path,
     ) -> Result<Self, LifecycleError> {
-        Self::spawn(Command::new(path), timeout, origin)
+        Self::spawn(Command::new(path), timeout, origin, data_dir)
     }
 
     #[cfg(feature = "test-fixtures")]
     pub fn start_test_command(command: Command, timeout: Duration) -> Result<Self, LifecycleError> {
-        Self::spawn(command, timeout, "http://tauri.localhost")
+        Self::spawn(
+            command,
+            timeout,
+            "http://tauri.localhost",
+            &std::env::temp_dir(),
+        )
     }
 
     fn spawn(
         mut command: Command,
         timeout: Duration,
         origin: &str,
+        data_dir: &Path,
     ) -> Result<Self, LifecycleError> {
         if !matches!(origin, "http://tauri.localhost" | "http://127.0.0.1:1420") {
             return Err(LifecycleError::UnsupportedOrigin);
+        }
+        if !data_dir.is_absolute() || data_dir.to_str().is_none() {
+            return Err(LifecycleError::StorageUnavailable);
         }
         let token = random_hex()?;
         let nonce = random_hex()?;
@@ -135,9 +161,14 @@ impl OwnedSidecar {
             },
         };
         let frame = json!({
-            "protocol_version": 2, "type": "bootstrap", "token": token, "nonce": owned.nonce,
-            "origin": origin,
-        });
+            "protocol_version": 3, "type": "bootstrap", "token": token, "nonce": owned.nonce,
+            "origin": origin, "data_dir": data_dir.to_str(),
+        })
+        .to_string();
+        if frame.len() + 1 > MAX_FRAME as usize {
+            owned.force_stop();
+            return Err(LifecycleError::BootstrapFailed);
+        }
         let write_result = owned
             .child
             .stdin
@@ -166,7 +197,7 @@ impl OwnedSidecar {
                 serde_json::from_str::<Ready>(&line)
                     .ok()
                     .filter(|ready| {
-                        ready.protocol_version == 2
+                        ready.protocol_version == 3
                             && ready.kind == "ready"
                             && ready.nonce == owned.nonce
                             && ready.process_id == owned.child.id()
@@ -174,7 +205,20 @@ impl OwnedSidecar {
                             && ready.port > 0
                     })
                     .map(|ready| ready.port)
-                    .ok_or(LifecycleError::InvalidReadiness)
+                    .ok_or_else(|| {
+                        let failure = serde_json::from_str::<Failed>(&line).ok().filter(|failed| {
+                            failed.protocol_version == 3
+                                && failed.kind == "failed"
+                                && failed.nonce == owned.nonce
+                                && failed.process_id == owned.child.id()
+                                && failed.frozen
+                        });
+                        match failure.map(|failed| failed.error_code).as_deref() {
+                            Some("storage_in_use") => LifecycleError::StorageInUse,
+                            Some("storage_unavailable") => LifecycleError::StorageUnavailable,
+                            _ => LifecycleError::InvalidReadiness,
+                        }
+                    })
             }
             Err(mpsc::RecvTimeoutError::Timeout) => Err(LifecycleError::ReadinessTimeout),
             _ => Err(LifecycleError::InvalidReadiness),
@@ -217,7 +261,7 @@ impl OwnedSidecar {
                 stdin,
                 "{}",
                 json!({
-                    "protocol_version": 2, "type": "shutdown", "nonce": self.nonce,
+                    "protocol_version": 3, "type": "shutdown", "nonce": self.nonce,
                 })
             );
             let _ = stdin.flush();

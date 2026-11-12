@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-status",
-  "description": "Local main window can read sanitized service lifecycle status only.",
+  "description": "Trusted local main window can read lifecycle/API bootstrap and restart only its owned backend.",
   "windows": ["main"],
-  "permissions": ["allow-local-service-status", "allow-local-api-bootstrap"]
+  "permissions": ["allow-local-service-status", "allow-local-api-bootstrap", "allow-local-service-restart", "allow-local-media"]
 }

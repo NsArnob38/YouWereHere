@@ -1,0 +1,485 @@
+"""SQLite playback adapter; every method is confined to its owning Unit of Work."""
+
+import json
+import re
+from uuid import UUID, uuid5
+
+from sqlalchemy import delete, func, select, update
+
+from mediamark.db.models import (
+    ConnectorInstancesRow,
+    DevicesRow,
+    ManualMatchesRow,
+    MediaProgressRow,
+    PlayableItemsRow,
+    PlaybackEventsRow,
+    PlaybackSessionsRow,
+    ProjectionMetadataRow,
+    SessionRecoveriesRow,
+    SourceAssetsRow,
+)
+from mediamark.domain.playback import PlaybackError, PlaybackEvent, SessionProjection, StoredEvent
+from mediamark.ingestion.ports import ResumeTarget
+from mediamark.projection.reducer import POLICY_NAME, POLICY_VERSION, reduce_session
+
+
+class SqlAlchemyPlaybackRepository:
+    MAX_SESSION_EVENTS = 100000
+
+    def local_owner(self, key: str, device: str) -> str | None:
+        self._check()
+        return self.session.scalar(
+            select(SourceAssetsRow.provider)
+            .join(PlaybackSessionsRow, PlaybackSessionsRow.source_asset_id == SourceAssetsRow.id)
+            .join(MediaProgressRow, MediaProgressRow.last_session_id == PlaybackSessionsRow.id)
+            .where(SourceAssetsRow.source_key == key, MediaProgressRow.device_id == device)
+            .limit(1)
+        )
+
+    def resume_target(self, session: str) -> ResumeTarget:
+        self._check()
+        row = self.session.execute(
+            select(PlaybackSessionsRow, SourceAssetsRow)
+            .join(SourceAssetsRow, PlaybackSessionsRow.source_asset_id == SourceAssetsRow.id)
+            .where(PlaybackSessionsRow.id == session)
+        ).one_or_none()
+        if row is None:
+            raise PlaybackError("session_not_found", 404)
+        header, asset = row
+        return ResumeTarget(
+            header.device_id, asset.provider, asset.source_key, asset.file_path, header.position_ms
+        )
+
+    def __init__(self, session, guard):
+        self.session = session
+        self.guard = guard
+
+    def _check(self, write=False):
+        self.guard._assert_owner()
+        if write and not self.guard._writable:
+            from mediamark.db.errors import StorageError
+
+            raise StorageError("uow_already_committed")
+
+    def local_connector(self, source: str, endpoint: str, device_id: str) -> tuple[str, str]:
+        self._check(True)
+        # This milestone supports one local device for this source. Reuse its
+        # persisted connector binding, never infer identity from a display name.
+        devices = set(
+            self.session.scalars(
+                select(ConnectorInstancesRow.device_id).where(
+                    ConnectorInstancesRow.source.in_(["vlc", "mediamark"])
+                    if source in {"vlc", "mediamark"}
+                    else ConnectorInstancesRow.source == source
+                )
+            )
+        )
+        if len(devices) > 1:
+            raise PlaybackError("ambiguous_local_device")
+        if devices:
+            device_id = devices.pop()
+        else:
+            self.session.add(
+                DevicesRow(id=device_id, friendly_name="MediaMark desktop", platform="windows")
+            )
+            self.session.flush()
+        connector_id = str(uuid5(UUID(device_id), f"{source}:{endpoint}"))
+        self.provision(device_id, connector_id, source)
+        return device_id, connector_id
+
+    def disable_connector(self, connector: str):
+        self._check(True)
+        row = self.session.get(ConnectorInstancesRow, connector)
+        if row:
+            row.enabled = 0
+            self.session.flush()
+
+    def disable_source(self, source: str):
+        self._check(True)
+        self.session.execute(
+            update(ConnectorInstancesRow)
+            .where(ConnectorInstancesRow.source == source)
+            .values(enabled=0)
+        )
+
+    def provision(self, device: str, connector: str, source: str):
+        self._check(True)
+        current = self.session.get(ConnectorInstancesRow, connector)
+        if current and (current.device_id != device or current.source != source):
+            raise PlaybackError("connector_conflict")
+        if not self.session.get(DevicesRow, device):
+            self.session.add(
+                DevicesRow(id=device, friendly_name="Local device", platform="windows")
+            )
+            self.session.flush()
+        if current:
+            current.enabled = 1
+        else:
+            self.session.add(
+                ConnectorInstancesRow(id=connector, device_id=device, source=source, enabled=1)
+            )
+        self.session.flush()
+
+    def authorize(self, device: str, connector: str, source: str):
+        self._check()
+        row = self.session.get(ConnectorInstancesRow, connector)
+        if not row or row.device_id != device or row.source != source or not row.enabled:
+            raise PlaybackError("connector_denied", 403)
+
+    @staticmethod
+    def _stored(row):
+        return StoredEvent(
+            PlaybackEvent(**json.loads(row.payload_json)),
+            row.ingest_ordinal,
+            row.received_at,
+            row.canonical_hash,
+        )
+
+    def find_event(self, event_id: str) -> StoredEvent | None:
+        self._check()
+        row = self.session.scalar(
+            select(PlaybackEventsRow).where(PlaybackEventsRow.event_id == event_id)
+        )
+        return self._stored(row) if row else None
+
+    def bind(self, event: PlaybackEvent, now: str, asset_id: str, playable_id: str):
+        self._check(True)
+        asset = self.session.scalar(
+            select(SourceAssetsRow).where(
+                SourceAssetsRow.device_id == event.device_id,
+                SourceAssetsRow.connector_instance_id == event.connector_instance_id,
+                SourceAssetsRow.source_key == event.source_item_key,
+            )
+        )
+        header = self.session.get(PlaybackSessionsRow, event.session_id)
+        if header:
+            if (
+                not asset
+                or header.source_asset_id != asset.id
+                or header.device_id != event.device_id
+                or header.connector_instance_id != event.connector_instance_id
+            ):
+                raise PlaybackError("session_binding_conflict")
+            return
+        if not asset:
+            peers = (
+                set(
+                    self.session.scalars(
+                        select(SourceAssetsRow.playable_id).where(
+                            SourceAssetsRow.device_id == event.device_id,
+                            SourceAssetsRow.source_key == event.source_item_key,
+                            SourceAssetsRow.provider.in_(["vlc", "mediamark"]),
+                        )
+                    )
+                )
+                if event.source in {"vlc", "mediamark"}
+                else set()
+            )
+            if len(peers) == 1:
+                playable_id = peers.pop()  # Exact same local file, never a title guess.
+            else:
+                self.session.add(
+                    PlayableItemsRow(
+                        id=playable_id,
+                        kind="unknown",
+                        display_title="Unmatched media",
+                        identity_status="provisional",
+                        created_at=now,
+                    )
+                )
+            self.session.flush()
+            asset = SourceAssetsRow(
+                id=asset_id,
+                device_id=event.device_id,
+                connector_instance_id=event.connector_instance_id,
+                provider=event.source,
+                source_key=event.source_item_key,
+                playable_id=playable_id,
+            )
+            self.session.add(asset)
+            self.session.flush()
+        self.session.add(
+            PlaybackSessionsRow(
+                id=event.session_id,
+                device_id=event.device_id,
+                connector_instance_id=event.connector_instance_id,
+                source_asset_id=asset.id,
+                state="pending",
+            )
+        )
+        self.session.flush()
+
+    def label_source(self, session: str, label: str | None, path: str | None = None):
+        self._check(True)
+        header = self.session.get(PlaybackSessionsRow, session)
+        asset = self.session.get(SourceAssetsRow, header.source_asset_id)
+        if path is not None:
+            asset.file_path = path
+            self.session.flush()
+        playable = self.session.get(PlayableItemsRow, asset.playable_id)
+        if (
+            label is None
+            or playable.identity_status != "provisional"
+            or playable.display_title == label
+        ):
+            return
+        manually_matched = self.session.scalar(
+            select(ManualMatchesRow.id)
+            .where(
+                (ManualMatchesRow.source_asset_id == asset.id)
+                | (ManualMatchesRow.playable_id == playable.id)
+            )
+            .limit(1)
+        )
+        if not manually_matched:
+            playable.display_title = label
+            self.session.flush()
+
+    def events(self, session: str) -> list[StoredEvent]:
+        self._check()
+        rows = self.session.execute(
+            select(
+                PlaybackEventsRow.payload_json,
+                PlaybackEventsRow.ingest_ordinal,
+                PlaybackEventsRow.received_at,
+                PlaybackEventsRow.canonical_hash,
+            )
+            .where(PlaybackEventsRow.session_id == session)
+            .order_by(PlaybackEventsRow.sequence)
+            .limit(self.MAX_SESSION_EVENTS + 1)
+        ).all()
+        if len(rows) > self.MAX_SESSION_EVENTS:
+            raise PlaybackError("session_event_limit", 422)
+        return [self._stored(row) for row in rows]
+
+    def recovery(self, session: str) -> tuple[int, str] | None:
+        self._check()
+        row = self.session.get(SessionRecoveriesRow, session)
+        return (row.through_sequence, row.recovered_at) if row else None
+
+    def append(self, event: PlaybackEvent, payload: str, digest: str, now: str) -> StoredEvent:
+        self._check(True)
+        if (
+            self.session.scalar(
+                select(func.count())
+                .select_from(PlaybackEventsRow)
+                .where(PlaybackEventsRow.session_id == event.session_id)
+            )
+            >= self.MAX_SESSION_EVENTS
+        ):
+            raise PlaybackError("session_event_limit", 422)
+        row = PlaybackEventsRow(
+            event_id=event.event_id,
+            schema_version=1,
+            session_id=event.session_id,
+            sequence=event.sequence,
+            event_type=event.event_type,
+            occurred_at=event.occurred_at,
+            received_at=now,
+            observed_monotonic_ms=event.observed_monotonic_ms,
+            position_ms=event.position_ms,
+            duration_ms=event.duration_ms,
+            payload_json=payload,
+            canonical_hash=digest,
+        )
+        self.session.add(row)
+        self.session.flush()
+        return self._stored(row)
+
+    def save_projection(self, session: str, projection: SessionProjection, now: str):
+        self._check(True)
+        row = self.session.get(PlaybackSessionsRow, session)
+        for name in (
+            "state",
+            "started_at",
+            "ended_at",
+            "last_sequence",
+            "position_ms",
+            "duration_ms",
+            "active_time_ms",
+        ):
+            setattr(row, name, getattr(projection, name))
+        row.completed = int(projection.completed)
+        row.projection_version = POLICY_VERSION
+        row.first_ingest_ordinal = self.session.scalar(
+            select(func.min(PlaybackEventsRow.ingest_ordinal)).where(
+                PlaybackEventsRow.session_id == session
+            )
+        )
+        self.session.merge(
+            ProjectionMetadataRow(
+                name=POLICY_NAME, policy_version=POLICY_VERSION, status="ready", updated_at=now
+            )
+        )
+        self.session.flush()
+
+    def rebuild_progress(self, session: str, projection: SessionProjection | None = None):
+        self._check(True)
+        header = self.session.get(PlaybackSessionsRow, session)
+        asset = self.session.get(SourceAssetsRow, header.source_asset_id)
+        self.rebuild_playable(
+            asset.playable_id, header.device_id, (session, projection) if projection else None
+        )
+
+    def rebuild_playable(
+        self, playable: str, device: str, current: tuple[str, SessionProjection] | None = None
+    ):
+        self._check(True)
+        sessions = self.session.scalars(
+            select(PlaybackSessionsRow)
+            .join(SourceAssetsRow, PlaybackSessionsRow.source_asset_id == SourceAssetsRow.id)
+            .where(SourceAssetsRow.playable_id == playable, PlaybackSessionsRow.device_id == device)
+            .order_by(PlaybackSessionsRow.first_ingest_ordinal.desc())
+        ).all()
+        selected = next((row for row in sessions if row.position_ms is not None), None)
+        if selected is None:
+            self.session.execute(
+                delete(MediaProgressRow).where(
+                    MediaProgressRow.playable_id == playable, MediaProgressRow.device_id == device
+                )
+            )
+        else:
+            projection = (
+                current[1]
+                if current is not None and current[0] == selected.id
+                else reduce_session(self.events(selected.id), self.recovery(selected.id))
+            )
+            self.session.merge(
+                MediaProgressRow(
+                    playable_id=playable,
+                    device_id=device,
+                    position_ms=selected.position_ms,
+                    completed=int(any(row.completed for row in sessions)),
+                    current_session_completed=selected.completed,
+                    last_session_id=selected.id,
+                    updated_at=projection.position_received_at,
+                    projection_version=POLICY_VERSION,
+                )
+            )
+        self.session.flush()
+
+    def recover_open(self, now: str, connector: str | None = None):
+        self._check(True)
+        query = select(PlaybackSessionsRow).where(
+            PlaybackSessionsRow.state.in_(["pending", "playing", "paused"])
+        )
+        if connector is not None:
+            query = query.where(PlaybackSessionsRow.connector_instance_id == connector)
+        rows = self.session.scalars(query).all()
+        for row in rows:
+            events = self.events(row.id)
+            if not events:
+                continue
+            sequence = max(item.event.sequence for item in events)
+            self.session.merge(
+                SessionRecoveriesRow(
+                    session_id=row.id,
+                    through_sequence=sequence,
+                    recovered_at=now,
+                    reason="backend_restart",
+                )
+            )
+            self.session.flush()
+            self.save_projection(row.id, reduce_session(events, (sequence, now)), now)
+            self.rebuild_progress(row.id)
+
+    def replay_all(self, now: str):
+        self._check(True)
+        identities = list(self.session.scalars(select(PlaybackSessionsRow.id)))
+        for identity in identities:
+            self.save_projection(
+                identity, reduce_session(self.events(identity), self.recovery(identity)), now
+            )
+        for identity in identities:
+            self.rebuild_progress(identity)
+
+    def page(self, kind: str, cursor: str | None, limit: int) -> dict:
+        self._check()
+        if kind == "sessions":
+            query = (
+                select(PlaybackSessionsRow, PlayableItemsRow, SourceAssetsRow)
+                .join(SourceAssetsRow, PlaybackSessionsRow.source_asset_id == SourceAssetsRow.id)
+                .join(PlayableItemsRow, SourceAssetsRow.playable_id == PlayableItemsRow.id)
+            )
+            if cursor:
+                if (
+                    not re.fullmatch(r"[1-9][0-9]{0,18}", cursor)
+                    or int(cursor) > 9223372036854775807
+                ):
+                    raise PlaybackError("invalid_cursor", 422)
+                query = query.where(PlaybackSessionsRow.first_ingest_ordinal < int(cursor))
+            rows = self.session.execute(
+                query.order_by(PlaybackSessionsRow.first_ingest_ordinal.desc()).limit(limit + 1)
+            ).all()
+            items = [
+                {
+                    "id": row.id,
+                    "device_id": row.device_id,
+                    "title": playable.display_title,
+                    "playable_id": playable.id,
+                    "identity_status": playable.identity_status,
+                    "source": asset.provider,
+                    "file_path": asset.file_path,
+                    "state": row.state,
+                    "position_ms": row.position_ms,
+                    "duration_ms": row.duration_ms,
+                    "active_time_ms": row.active_time_ms,
+                    "completed": bool(row.completed),
+                    "started_at": row.started_at,
+                    "ended_at": row.ended_at,
+                    "first_ingest_ordinal": row.first_ingest_ordinal,
+                    "diagnostics": list(
+                        reduce_session(self.events(row.id), self.recovery(row.id)).diagnostics
+                    ),
+                }
+                for row, playable, asset in rows[:limit]
+            ]
+            next_cursor = (
+                str(rows[limit - 1][0].first_ingest_ordinal) if len(rows) > limit else None
+            )
+        else:
+            query = (
+                select(MediaProgressRow, PlayableItemsRow, SourceAssetsRow)
+                .join(PlayableItemsRow, MediaProgressRow.playable_id == PlayableItemsRow.id)
+                .join(
+                    PlaybackSessionsRow, MediaProgressRow.last_session_id == PlaybackSessionsRow.id
+                )
+                .join(SourceAssetsRow, PlaybackSessionsRow.source_asset_id == SourceAssetsRow.id)
+            )
+            if cursor:
+                if not re.fullmatch(r"[0-9a-f-]{36},[0-9a-f-]{36}", cursor):
+                    raise PlaybackError("invalid_cursor", 422)
+                playable, device = cursor.split(",")
+                query = query.where(
+                    (MediaProgressRow.playable_id > playable)
+                    | (
+                        (MediaProgressRow.playable_id == playable)
+                        & (MediaProgressRow.device_id > device)
+                    )
+                )
+            rows = self.session.execute(
+                query.order_by(MediaProgressRow.playable_id, MediaProgressRow.device_id).limit(
+                    limit + 1
+                )
+            ).all()
+            items = [
+                {
+                    "playable_id": row.playable_id,
+                    "device_id": row.device_id,
+                    "title": playable.display_title,
+                    "identity_status": playable.identity_status,
+                    "position_ms": row.position_ms,
+                    "completed": bool(row.completed),
+                    "current_session_completed": bool(row.current_session_completed),
+                    "last_session_id": row.last_session_id,
+                    "file_path": asset.file_path,
+                    "updated_at": row.updated_at,
+                }
+                for row, playable, asset in rows[:limit]
+            ]
+            next_cursor = (
+                f"{rows[limit - 1][0].playable_id},{rows[limit - 1][0].device_id}"
+                if len(rows) > limit
+                else None
+            )
+        return {"items": items, "next_cursor": next_cursor}

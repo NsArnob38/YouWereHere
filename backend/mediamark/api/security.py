@@ -22,6 +22,8 @@ logger = logging.getLogger("mediamark.api")
 class Credential:
     token: str = field(repr=False)
     scopes: frozenset[str] = frozenset({"status:read"})
+    device_id: str | None = None
+    connector_instance_id: str | None = None
 
     def __post_init__(self):
         if not re.fullmatch(r"[0-9a-f]{64}", self.token):
@@ -164,7 +166,39 @@ class SecurityMiddleware:
                 await reject(400, "invalid_preflight", "Preflight requests must have no body.")
                 return
             requested_methods = values.get(b"access-control-request-method")
+            allowed_method = b"POST" if scope["path"] == "/api/v1/playback-events" else b"GET"
+            if re.fullmatch(r"/api/v1/sessions/[0-9a-f-]{36}/resume", scope["path"]):
+                allowed_method = b"POST"
+            catalog_write = (
+                scope["path"] in {"/api/v1/media-items", "/api/v1/playable-items"}
+                or bool(re.fullmatch(r"/api/v1/(media-items|playable-items)/[^/]+", scope["path"]))
+                or bool(re.fullmatch(r"/api/v1/source-assets/[^/]+/match", scope["path"]))
+            )
+            if catalog_write:
+                allowed_method = (
+                    b"POST"
+                    if scope["path"] in {"/api/v1/media-items", "/api/v1/playable-items"}
+                    else b"PUT"
+                )
+            if scope["path"] in {
+                "/api/v1/connectors/vlc/enable",
+                "/api/v1/connectors/vlc/disable",
+                "/api/v1/connectors/vlc/automatic/setup",
+                "/api/v1/connectors/vlc/automatic/start",
+                "/api/v1/connectors/vlc/automatic/forget",
+            }:
+                allowed_method = b"POST"
             requested_headers = values.get(b"access-control-request-headers", [b""])
+            if (
+                scope["path"] == "/api/v1/local-media/import"
+                or re.fullmatch(
+                    r"/api/v1/local-media/[0-9a-f-]{36}/(play|vlc|prepare)", scope["path"]
+                )
+                or re.fullmatch(
+                    r"/api/v1/local-playback/[0-9a-f-]{36}/(observations|close)", scope["path"]
+                )
+            ):
+                allowed_method = b"POST"
             if len(requested_headers) != 1:
                 await reject(400, "invalid_preflight", "Invalid preflight request.")
                 return
@@ -173,7 +207,7 @@ class SecurityMiddleware:
             }
             if (
                 not cors_origin
-                or requested_methods != [b"GET"]
+                or requested_methods != [allowed_method]
                 or not requested
                 <= {
                     b"authorization",
@@ -186,7 +220,7 @@ class SecurityMiddleware:
             await Response(
                 status_code=204,
                 headers={
-                    "Access-Control-Allow-Methods": "GET",
+                    "Access-Control-Allow-Methods": allowed_method.decode("ascii"),
                     "Access-Control-Allow-Headers": "authorization, content-type",
                     "Access-Control-Max-Age": "60",
                 },
@@ -209,6 +243,38 @@ class SecurityMiddleware:
                 scope["path"] == "/api/v1/ready"
                 and "status:read" not in self.policy.credential.scopes
             ):
+                await reject(403, "scope_denied", "Credential lacks the required scope.")
+                return
+            required = {
+                "/api/v1/playback-events": "events:write",
+                "/api/v1/sessions": "media:read",
+                "/api/v1/progress": "media:read",
+            }.get(scope["path"])
+            if re.fullmatch(r"/api/v1/sessions/[^/]+/resume", scope["path"]):
+                required = "playback:control"
+            if scope["path"] == "/api/v1/connectors":
+                required = "media:read"
+            elif scope["path"].startswith("/api/v1/connectors/"):
+                required = "connectors:write"
+            if scope["path"].startswith("/api/v1/catalog/"):
+                required = "media:read"
+            elif scope["path"].startswith(
+                ("/api/v1/media-items", "/api/v1/playable-items", "/api/v1/source-assets/")
+            ):
+                required = "catalog:write"
+            if scope["path"] == "/api/v1/local-media":
+                required = "media:read"
+            elif scope["path"] == "/api/v1/local-library" or scope["path"].startswith(
+                "/api/v1/local-library/"
+            ):
+                required = "media:read"
+            elif scope["path"] == "/api/v1/local-media/import":
+                required = "catalog:write"
+            elif re.fullmatch(r"/api/v1/local-media/[^/]+/vlc", scope["path"]):
+                required = "playback:control"
+            elif scope["path"].startswith(("/api/v1/local-media/", "/api/v1/local-playback/")):
+                required = "local:play"
+            if required and required not in self.policy.credential.scopes:
                 await reject(403, "scope_denied", "Credential lacks the required scope.")
                 return
         if scope["path"] in {"/health", "/api/v1/ready"} and scope.get("query_string"):

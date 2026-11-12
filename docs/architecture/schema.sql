@@ -86,7 +86,7 @@ CREATE TABLE playback_sessions (
 CREATE INDEX sessions_device_latest ON playback_sessions(device_id,first_ingest_ordinal DESC);
 CREATE INDEX sessions_asset ON playback_sessions(source_asset_id);
 CREATE TABLE playback_events (
- ingest_ordinal INTEGER PRIMARY KEY AUTOINCREMENT,
+ ingest_ordinal INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
  event_id TEXT NOT NULL UNIQUE,
  schema_version INTEGER NOT NULL CHECK(schema_version=1),
  session_id TEXT NOT NULL REFERENCES playback_sessions(id),

@@ -1,0 +1,37 @@
+classDiagram
+class PlaybackConnector {
+ <<interface>>
+ observe()
+ status()
+ stop()
+}
+class PlaybackRepository {
+ <<interface>>
+ find()
+ append()
+ events()
+ saveProjection()
+}
+class UnitOfWork {
+ <<interface>>
+ commit()
+ rollback()
+}
+class IntakeService {
+ accept(event, scope)
+ validateAndCommit()
+}
+class ProjectionReducer {
+ reduce(events, policy) SessionProjection
+}
+VLCAdapter ..|> PlaybackConnector
+YouTubeAdapter ..|> PlaybackConnector
+SQLiteRepository ..|> PlaybackRepository
+SQLAlchemyUnitOfWork ..|> UnitOfWork
+PlaybackConnector --> PlaybackEvent : emits
+VLCAdapter --> IntakeService : submits
+YouTubeAdapter --> IntakeService : submits
+IntakeService --> UnitOfWork
+IntakeService --> ProjectionReducer
+UnitOfWork --> PlaybackRepository
+ProjectionReducer --> SessionProjection : produces

@@ -7,3 +7,13 @@ commands.allow = ["sidecar_status"]
 identifier = "allow-local-api-bootstrap"
 description = "Obtain the runtime-only local API connection for the trusted main window."
 commands.allow = ["api_bootstrap"]
+
+[[permission]]
+identifier = "allow-local-service-restart"
+description = "Restart only the supervised backend, retaining its validated launch configuration."
+commands.allow = ["restart_sidecar"]
+
+[[permission]]
+identifier = "allow-local-media"
+description = "Explicit media picker and backend-validated imported-file playback scope only."
+commands.allow = ["select_media_files", "select_media_folder", "prepare_media_file"]

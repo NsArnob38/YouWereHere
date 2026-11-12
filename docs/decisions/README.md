@@ -11,3 +11,22 @@ These decisions establish the Phase 1 design baseline; implementation evidence i
 | [005](ADR-005-development-dependencies.md) | Explicit interpreter and reproducible dependency locks |
 | [006](ADR-006-sidecar-lifecycle-spike.md) | Frozen Python sidecar and Windows-owned lifecycle |
 | [007](ADR-007-authenticated-local-api.md) | Authenticated loopback API and protocol-v2 readiness |
+| [008](ADR-008-sqlite-storage-recovery.md) | Guarded SQLite migration, transactions and recovery |
+| [009](ADR-009-event-validation-canonicalization.md) | Strict v1 event boundary and canonical hash bytes |
+| [010](ADR-010-transactional-playback-foundation.md) | Transactional playback, synthetic rehearsal and desktop reads |
+| [011](ADR-011-manual-catalog-and-vlc-probe-gate.md) | Offline confirmation, deterministic replay and live VLC probe gate |
+| [012](ADR-012-opt-in-vlc-observation.md) | Explicit VLC observation, private session credentials and conservative progress |
+| [013](ADR-013-observed-playable-labels.md) | Observed filenames as private provisional display labels |
+| [014](ADR-014-remembered-vlc-tracking.md) | Explicit remembered VLC setup, Windows vault and private file details |
+| [015](ADR-015-desktop-visual-foundation.md) | Offline media-focused shell, real-data cards and functional navigation |
+| [016](ADR-016-single-windows-installer.md) | One canonical NSIS setup and stable current-user application |
+| [017](ADR-017-verified-vlc-resume.md) | Scoped saved-session resume, verified seek and independent player lifetime |
+
+| [018](ADR-018-local-import-and-playback.md) | Explicit local imports, restricted in-app playback and shared VLC bookmarks |
+
+| [019](ADR-019-reviewed-folder-imports.md) | Explicit bounded folder imports and reviewed filename/episode suggestions |
+
+| [020](ADR-020-local-audio-compatibility.md) | Actual E-AC-3 defect, bounded offline AAC compatibility copy and single volume UI |
+| [021](ADR-021-grouped-library-and-player-tools.md) | Canonical title shelves, season details, saved episode switching and local player tools |
+| [022](ADR-022-player-lifetime-and-restore-guards.md) | Cancelled startup/activation ownership and confirmed bookmark restoration |
+| [023](ADR-023-playback-performance-measurement.md) | Isolated performance probe, direct event columns and exact-session projection reuse |

@@ -1,6 +1,6 @@
 # Initial SQLite design
 
-The executable [schema.sql](schema.sql) is a Phase 1 integrity prototype. Phase 2 translates it into reviewed SQLAlchemy mappings and Alembic migration 0001; never run it as a production auto-create script. [ERD](diagrams/erd.mmd) shows the relationships.
+The executable [schema.sql](schema.sql) is the design reference. B-013 implements its 12 tables in SQLAlchemy mappings and a frozen Alembic `0001` migration; never run this documentation file as a production auto-create script. [ERD](diagrams/erd.mmd) shows the relationships. Current startup, transaction, readiness and recovery behavior is specified in [STORAGE](STORAGE.md).
 
 ## Identity choices
 
@@ -36,3 +36,5 @@ Use one serialized write coordinator, short transactions, `PRAGMA foreign_keys=O
 Ingestion transaction: check ID/hash -> bind/resolve asset and provisional playable -> create/bind session -> insert event -> recompute canonical session -> recompute affected progress -> commit/ack. Circular session/progress references do not require an event FK on session; ordinal fields are checked by the application. Integrity violations map to deterministic conflict responses.
 
 Phase 2 migration tests: empty upgrade, prior-version seeded upgrade when a prior version exists, checks/FKs/indexes, data preservation, transaction failure, consistent online backup/restore with WAL, and interrupted upgrade. Before upgrade acquire exclusive app ownership, create verified backup with SQLite backup API, record version, apply transaction where SQLite/Alembic supports it, run integrity/FK checks, then readiness. Failure retains the original/backup and reports recovery. Downgrade is not an automatic rollback policy; recover a copied verified snapshot. Later add tables/indexes additively, backfill with explicit versioned scripts, rebuild projections from immutable events and confirmed match revisions. No migration files are claimed complete in Phase 1.
+
+B-013 implements these gates for initial revision `0001`, including real process interruption and verified new-copy restore. There is no previous production revision yet; seeded cross-version upgrades remain mandatory when a second revision is introduced. The event ordinal's explicit `NOT NULL` spelling aligns inspection with the ORM while retaining automatic rowid assignment. Application ingestion and derived projections remain B-014–016; storage tables alone do not implement those features.

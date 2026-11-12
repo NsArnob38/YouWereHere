@@ -11,6 +11,7 @@ requires-python = ">=3.12"
 dependencies = [
     "alembic==1.20.1",
     "fastapi==0.162.0",
+    "httpx==0.28.1",
     "pydantic==2.14.1",
     "sqlalchemy==2.1.6",
     "uvicorn==0.54.0",
@@ -18,7 +19,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "httpx==0.28.1",
+    "imageio-ffmpeg==0.6.0",
     "jsonschema[format]==4.26.0",
     "pytest==9.1.1",
     "ruff==0.17.3",

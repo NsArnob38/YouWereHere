@@ -1,13 +1,13 @@
 #![cfg(windows)]
 
 mod job;
+mod media;
 pub mod supervisor;
 
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use supervisor::{ApiConnection, OwnedSidecar, SHUTDOWN_TIMEOUT, STARTUP_TIMEOUT};
-#[cfg(not(debug_assertions))]
 use tauri::Manager;
 
 #[derive(Clone, Serialize)]
@@ -21,6 +21,7 @@ struct Lifecycle {
     status: SidecarStatus,
     shutting_down: bool,
     started: bool,
+    launch: Option<(PathBuf, String, PathBuf)>,
 }
 
 #[derive(Clone)]
@@ -36,21 +37,24 @@ impl SidecarState {
             },
             shutting_down: false,
             started: false,
+            launch: None,
         })))
     }
 
-    fn start(&self, path: PathBuf, origin: String) {
+    fn start(&self, path: PathBuf, origin: String, data_dir: PathBuf) {
         {
             let mut inner = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
             if inner.started || inner.shutting_down {
                 return;
             }
             inner.started = true;
+            inner.launch = Some((path.clone(), origin.clone(), data_dir.clone()));
         }
         let state = self.clone();
         std::thread::spawn(move || {
             // Startup waits outside the state lock, keeping status queries responsive.
-            let result = OwnedSidecar::start_with_origin(&path, STARTUP_TIMEOUT, &origin);
+            let result =
+                OwnedSidecar::start_with_origin(&path, STARTUP_TIMEOUT, &origin, &data_dir);
             let mut inner = state.0.lock().unwrap_or_else(|poison| poison.into_inner());
             if inner.shutting_down {
                 drop(result); // OwnedSidecar gracefully stops if exit raced startup.
@@ -103,6 +107,41 @@ impl SidecarState {
             child.stop(SHUTDOWN_TIMEOUT);
         }
     }
+
+    fn retry(&self) -> Result<(), &'static str> {
+        let (old, launch) = {
+            let mut inner = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
+            if inner.shutting_down || inner.status.phase == "starting" {
+                return Err("service_unavailable");
+            }
+            let launch = inner.launch.clone().ok_or("service_unavailable")?;
+            inner.status = SidecarStatus {
+                phase: "starting",
+                error_code: None,
+            };
+            (inner.child.take(), launch)
+        };
+        if let Some(mut child) = old {
+            child.stop(SHUTDOWN_TIMEOUT);
+        }
+        {
+            let mut inner = self.0.lock().unwrap_or_else(|poison| poison.into_inner());
+            if inner.shutting_down {
+                return Err("service_unavailable");
+            }
+            inner.started = false;
+        }
+        self.start(launch.0, launch.1, launch.2);
+        Ok(())
+    }
+}
+
+#[tauri::command]
+async fn restart_sidecar(state: tauri::State<'_, SidecarState>) -> Result<(), &'static str> {
+    let owned = state.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || owned.retry())
+        .await
+        .map_err(|_| "service_unavailable")?
 }
 
 #[tauri::command]
@@ -128,8 +167,24 @@ pub fn run() {
     let state = SidecarState::new();
     let exit_state = state.clone();
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(
+            |app, _arguments, _directory| {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.unminimize();
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            },
+        ))
         .manage(state.clone())
-        .invoke_handler(tauri::generate_handler![sidecar_status, api_bootstrap])
+        .invoke_handler(tauri::generate_handler![
+            sidecar_status,
+            api_bootstrap,
+            restart_sidecar,
+            media::select_media_files,
+            media::select_media_folder,
+            media::prepare_media_file
+        ])
         .on_page_load(move |webview, payload| {
             if webview.label() != "main"
                 || payload.event() != tauri::webview::PageLoadEvent::Finished
@@ -152,7 +207,22 @@ pub fn run() {
                 }
             };
             let origin = payload.url().origin().ascii_serialization();
-            state.start(path, origin);
+            // An explicit non-secret root override keeps tests away from the user's database.
+            let data_dir = match std::env::var_os("MEDIAMARK_DATA_DIR") {
+                Some(path) => PathBuf::from(path),
+                None => match webview.path().app_local_data_dir() {
+                    Ok(path) => path,
+                    Err(_) => {
+                        let mut inner = state.0.lock().unwrap_or_else(|poison| poison.into_inner());
+                        inner.status = SidecarStatus {
+                            phase: "failed",
+                            error_code: Some("storage_unavailable"),
+                        };
+                        return;
+                    }
+                },
+            };
+            state.start(path, origin, data_dir);
         })
         .build(tauri::generate_context!())
         .expect("MediaMark desktop initialization failed");

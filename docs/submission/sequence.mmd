@@ -1,0 +1,21 @@
+sequenceDiagram
+participant P as Player
+participant C as Connector
+participant A as Local API
+participant I as Intake
+participant D as SQLite
+participant U as Dashboard
+C->>P: Read player state
+P-->>C: File and position
+C->>A: Normalized event and scoped credential
+A->>I: Validate request
+rect rgb(245,245,245)
+I->>D: BEGIN and check ID and sequence
+D-->>I: New observation
+I->>D: Append event and save projections
+I->>D: COMMIT
+end
+I-->>A: Durable receipt
+A-->>C: Acknowledged
+U->>A: Authenticated progress query
+A-->>U: Saved position and session state

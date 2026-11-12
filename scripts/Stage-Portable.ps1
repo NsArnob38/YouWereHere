@@ -1,4 +1,4 @@
-# Stage an already built Windows release in a relocatable layout for local smoke/VM tests.
+# Developer smoke/VM staging only. Users receive dist/MediaMark-Setup.exe.
 $ErrorActionPreference = 'Stop'
 $mediaMarkRepoRoot = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $mediaMarkRelease = Join-Path $mediaMarkRepoRoot 'apps/desktop/src-tauri/target/release'
@@ -13,6 +13,10 @@ if (-not $mediaMarkPortable.StartsWith($mediaMarkRepoRoot + [System.IO.Path]::Di
     throw 'Unexpected portable staging path.'
 }
 if (Test-Path -LiteralPath $mediaMarkPortable) {
+    $mediaMarkRunning = @(Get-Process -ErrorAction SilentlyContinue | Where-Object {
+        $_.Path -and $_.Path.StartsWith($mediaMarkPortable + [System.IO.Path]::DirectorySeparatorChar, [System.StringComparison]::OrdinalIgnoreCase)
+    })
+    if ($mediaMarkRunning.Count) { throw 'Portable test build is running; close it before staging.' }
     Remove-Item -LiteralPath $mediaMarkPortable -Recurse -Force
 }
 New-Item -ItemType Directory -Path $mediaMarkPortable -Force | Out-Null

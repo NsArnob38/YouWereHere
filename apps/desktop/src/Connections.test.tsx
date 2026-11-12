@@ -1,0 +1,98 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { Connections } from "./Connections";
+import { disableVlc, enableVlc, getVlcStatus, setupAutomaticVlc, startAutomaticVlc, forgetAutomaticVlc, type VlcStatus } from "./api";
+
+vi.mock("./api", async importOriginal => ({ ...await importOriginal<typeof import("./api")>(),
+  disableVlc: vi.fn(), enableVlc: vi.fn(), getVlcStatus: vi.fn(), setupAutomaticVlc: vi.fn(),
+  startAutomaticVlc: vi.fn(), forgetAutomaticVlc: vi.fn() }));
+const connection = { base_url: "http://127.0.0.1:43123", token: "a".repeat(64) };
+const disabled: VlcStatus = { enabled: false, state: "disabled", error_code: null, port: 8080,
+  last_observed_at: null, last_playback_state: null };
+beforeEach(() => vi.mocked(getVlcStatus).mockResolvedValue(disabled));
+afterEach(() => vi.resetAllMocks());
+
+it("is disabled until the user submits and clears the password immediately", async () => {
+  render(<Connections connection={connection} />);
+  expect(await screen.findByText("VLC: disabled")).toBeInTheDocument();
+  expect(enableVlc).not.toHaveBeenCalled();
+  const password = screen.getByLabelText("VLC HTTP password");
+  fireEvent.change(password, { target: { value: "synthetic-only" } });
+  fireEvent.click(screen.getByRole("button", { name: "Connect VLC" }));
+  expect(password).toHaveValue("");
+  await waitFor(() => expect(enableVlc).toHaveBeenCalledWith(connection, 8080, "synthetic-only"));
+});
+
+it("reports authentication failure without rendering private error text", async () => {
+  vi.mocked(getVlcStatus).mockResolvedValue({ ...disabled, state: "failed", error_code: "authentication_failed" });
+  render(<Connections connection={connection} />);
+  expect(await screen.findByText(/VLC rejected the password/)).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Connect VLC" })).toBeInTheDocument();
+});
+
+it("lets the user disable an active connection", async () => {
+  vi.mocked(getVlcStatus).mockResolvedValue({ ...disabled, enabled: true, state: "connected", last_playback_state: "playing" });
+  render(<Connections connection={connection} />);
+  expect(await screen.findByText("VLC: connected · playing")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Disconnect VLC" }));
+  await waitFor(() => expect(disableVlc).toHaveBeenCalledWith(connection));
+});
+
+it("clears the password on a failed submission and offers useful retry guidance", async () => {
+  vi.mocked(enableVlc).mockRejectedValue(new Error("private-secret-and-path"));
+  render(<Connections connection={connection} />);
+  await screen.findByText("VLC: disabled");
+  fireEvent.change(screen.getByLabelText("VLC HTTP password"), { target: { value: "synthetic-only" } });
+  fireEvent.click(screen.getByRole("button", { name: "Connect VLC" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not start");
+  expect(screen.getByLabelText("VLC HTTP password")).toHaveValue("");
+  expect(screen.queryByText(/private-secret/)).not.toBeInTheDocument();
+});
+
+it("does not render untrusted backend diagnostic details", async () => {
+  vi.mocked(getVlcStatus).mockResolvedValue({ ...disabled, state: "failed", error_code: "synthetic-private-detail" });
+  render(<Connections connection={connection} />);
+  expect(await screen.findByText(/Check VLC and reconnect/)).toBeInTheDocument();
+  expect(screen.queryByText(/synthetic-private-detail/)).not.toBeInTheDocument();
+});
+
+it("stops observation-status polling when unmounted", async () => {
+  const view = render(<Connections connection={connection} />);
+  await screen.findByText("VLC: disabled");
+  view.unmount();
+  vi.useFakeTimers();
+  const count = vi.mocked(getVlcStatus).mock.calls.length;
+  await act(async () => vi.advanceTimersByTime(5000));
+  expect(getVlcStatus).toHaveBeenCalledTimes(count);
+  vi.useRealTimers();
+});
+
+it("explains one-time changes and clears the setup secret before submitting", async () => {
+  vi.mocked(getVlcStatus).mockResolvedValue({ ...disabled, automatic_enabled: false, credential_saved: false });
+  render(<Connections connection={connection} />);
+  await screen.findByText(/One-time setup: close VLC first/);
+  const password = screen.getByLabelText("VLC HTTP password");
+  fireEvent.change(password, { target: { value: "synthetic-only" } });
+  fireEvent.click(screen.getByRole("button", { name: "Set up automatic tracking" }));
+  expect(password).toHaveValue("");
+  await waitFor(() => expect(setupAutomaticVlc).toHaveBeenCalledWith(connection, 8080, "synthetic-only"));
+  expect(enableVlc).not.toHaveBeenCalled();
+});
+
+it("enables a saved connection without asking for its password and can forget it", async () => {
+  vi.mocked(getVlcStatus).mockResolvedValue({ ...disabled, automatic_enabled: false, credential_saved: true });
+  render(<Connections connection={connection} />);
+  fireEvent.click(await screen.findByRole("button", { name: "Enable automatic tracking" }));
+  await waitFor(() => expect(startAutomaticVlc).toHaveBeenCalledWith(connection));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Forget saved connection" })).not.toBeDisabled());
+  fireEvent.click(screen.getByRole("button", { name: "Forget saved connection" }));
+  await waitFor(() => expect(forgetAutomaticVlc).toHaveBeenCalledWith(connection));
+});
+
+it("pauses remembered tracking while waiting for a closed player", async () => {
+  vi.mocked(getVlcStatus).mockResolvedValue({ ...disabled, enabled: true, state: "degraded", error_code: "vlc_unavailable", automatic_enabled: true, credential_saved: true });
+  render(<Connections connection={connection} />);
+  expect(await screen.findByText(/Waiting for VLC/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Pause automatic tracking" }));
+  await waitFor(() => expect(disableVlc).toHaveBeenCalledWith(connection));
+});

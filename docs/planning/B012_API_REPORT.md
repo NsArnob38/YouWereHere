@@ -2,6 +2,8 @@
 
 Date: 2026-10-27. Status: **implemented and verified locally**. This completes the bounded API/security foundation item; Phase 2, storage, event tracking and release distribution are not complete.
 
+Historical B-012/protocol-v2 record. [B-013](B013_STORAGE_REPORT.md) adds guarded storage and protocol v3; counts and `not_configured` examples below describe the B-012 snapshot.
+
 ## Result and principal files
 
 - `backend/mediamark/api/app.py`: minimal public liveness, protected versioned API readiness, disabled docs/redirects and sanitized HTTP/validation errors.

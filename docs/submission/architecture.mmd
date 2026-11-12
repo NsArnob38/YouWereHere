@@ -1,0 +1,7 @@
+flowchart TB
+UI["Tauri 2 and React desktop"] -->|Authenticated loopback HTTP|APP["FastAPI application services"]
+SOURCES["Independent VLC local player and browser adapters"] --> APP
+APP --> DOMAIN["Pure domain and projection rules"]
+DOMAIN --> PORTS["Typed repository and Unit of Work ports"]
+SQL["SQLAlchemy and SQLite adapters"] -. implement .-> PORTS
+OPTIONAL["Optional metadata continuity analytics and sync"] -.-> APP

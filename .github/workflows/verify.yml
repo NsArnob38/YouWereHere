@@ -1,0 +1,81 @@
+name: Verify MediaMark
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    env:
+      CARGO_HOME: ${{ github.workspace }}\runtime\toolchains\cargo
+      RUSTUP_HOME: ${{ github.workspace }}\runtime\toolchains\rustup
+      PLAYWRIGHT_BROWSERS_PATH: ${{ github.workspace }}\runtime\playwright
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14.2'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.2'
+      - name: Locked Python and frontend dependencies
+        shell: pwsh
+        run: |
+          python -m venv .venv
+          .\.venv\Scripts\python.exe -m pip install uv==0.13.6
+          .\.venv\Scripts\uv.exe sync --project backend --locked --all-groups
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm install --global npm@10.9.7
+          npm ci --prefix apps/desktop
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Project-local Rust
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force runtime/toolchains | Out-Null
+          Invoke-WebRequest https://win.rustup.rs -OutFile runtime/toolchains/rustup-init.exe
+          & runtime/toolchains/rustup-init.exe -y --no-modify-path --profile minimal --default-toolchain 1.99.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          . .\scripts\Use-ProjectRust.ps1
+          rustup component add clippy rustfmt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Python checks
+        shell: pwsh
+        run: |
+          .\backend\.venv\Scripts\python.exe -m ruff check backend
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\backend\.venv\Scripts\python.exe -m ruff format --check backend
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\backend\.venv\Scripts\python.exe scripts/validate_phase1.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Frontend checks and real HTTP browser rehearsal
+        shell: pwsh
+        run: |
+          npm run build --prefix apps/desktop
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm test --prefix apps/desktop
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & .\apps\desktop\node_modules\.bin\playwright.cmd install chromium
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run test:e2e --prefix apps/desktop
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Native lint, single installer and test-only portable staging
+        shell: pwsh
+        run: |
+          . .\scripts\Use-ProjectRust.ps1
+          cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --all-targets --features test-fixtures -- -D warnings
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\scripts\Package-Desktop.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\scripts\Stage-Portable.ps1
+      - name: Full Python and Rust integration suites
+        shell: pwsh
+        run: |
+          . .\scripts\Use-ProjectRust.ps1
+          .\backend\.venv\Scripts\python.exe -m pytest backend/tests -q
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo test --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --features test-fixtures
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

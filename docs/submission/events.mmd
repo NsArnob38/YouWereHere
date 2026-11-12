@@ -1,0 +1,45 @@
+erDiagram
+SourceAsset ||--o{ PlaybackSession : observed_in
+PlaybackSession ||--o{ PlaybackEvent : contains
+PlaybackSession ||--o| SessionRecovery : interrupted_by
+PlayableItem ||--o{ MediaProgress : has
+Device ||--o{ MediaProgress : scopes
+PlaybackSession ||--o{ MediaProgress : latest_session
+PlaybackSession {
+ UUID id PK
+ UUID asset_id FK
+ UUID device_id FK
+ UUID connector_id FK
+ int first_ingest_ordinal
+ string state
+ int position_ms
+ int active_time_ms
+}
+PlaybackEvent {
+ int ingest_ordinal PK
+ UUID event_id UK
+ UUID session_id FK
+ int sequence
+ string payload
+ string hash
+ string received_at
+}
+MediaProgress {
+ UUID playable_id PK,FK
+ UUID device_id PK,FK
+ UUID last_session_id FK
+ int position_ms
+ bool completed
+ bool current_session_completed
+ string updated_at
+}
+SessionRecovery {
+ UUID session_id PK,FK
+ int through_sequence
+ string recovered_at
+}
+ProjectionMetadata {
+ string policy_name PK
+ int policy_version
+ string status
+}

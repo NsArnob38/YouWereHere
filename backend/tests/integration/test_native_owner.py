@@ -9,6 +9,10 @@ from ctypes import wintypes
 from pathlib import Path
 
 import httpx
+import pytest
+
+from mediamark.db.database import Database
+from mediamark.db.errors import StorageError
 
 ROOT = Path(__file__).resolve().parents[3]
 PORTABLE = ROOT / "runtime/portable/MediaMark Desktop/MediaMark.exe"
@@ -36,6 +40,7 @@ def test_relocated_native_owner_starts_frozen_child_and_abrupt_exit_cleans_it(tm
     assert ctypes.windll.kernel32.GetWindowsDirectoryW(windows_directory, 32768) > 0
     system32 = Path(windows_directory.value) / "System32"
     env = os.environ.copy()
+    env["MEDIAMARK_DATA_DIR"] = str(tmp_path / "data")
     env["SystemRoot"] = windows_directory.value
     env["PATH"] = str(system32)
     env.pop("PYTHONHOME", None)
@@ -103,6 +108,23 @@ def test_relocated_native_owner_starts_frozen_child_and_abrupt_exit_cleans_it(tm
                 listeners = [listeners]
         assert len(listeners) == 1
         assert listeners[0]["LocalAddress"] == "127.0.0.1"
+        # A spawned process is not yet readiness: wait for its listener before lease assertions.
+        with pytest.raises(StorageError, match="storage_in_use"), Database(tmp_path / "data"):
+            pass
+        secondary_environment = env | {"MEDIAMARK_DATA_DIR": str(tmp_path / "secondary-unused")}
+        secondary = subprocess.run(
+            [str(PORTABLE)],
+            env=secondary_environment,
+            cwd=tmp_path,
+            startupinfo=startup,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=10,
+            check=False,
+        )
+        assert secondary.returncode == 0
+        assert native.poll() is None and is_alive(child_pid)
+        assert not (tmp_path / "secondary-unused").exists(), "Second launch reached backend startup"
         with httpx.Client(
             base_url=f"http://127.0.0.1:{listeners[0]['LocalPort']}", timeout=2, trust_env=False
         ) as client:
@@ -122,3 +144,15 @@ def test_relocated_native_owner_starts_frozen_child_and_abrupt_exit_cleans_it(tm
     while child_pid and is_alive(child_pid) and time.monotonic() < deadline:
         time.sleep(0.02)
     assert not is_alive(child_pid), "Packaged sidecar survived its native owner"
+    # Windows can report process exit just before its last file lock is released.
+    # Verify actual lease availability within a deadline, not an arbitrary sleep.
+    deadline = time.monotonic() + 5
+    while True:
+        try:
+            with Database(tmp_path / "data") as recovered:
+                assert recovered.check_ready()
+            break
+        except StorageError as error:
+            if str(error) != "storage_in_use" or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.02)

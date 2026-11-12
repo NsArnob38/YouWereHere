@@ -4,11 +4,21 @@ from __future__ import annotations
 
 import socket
 import threading
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import uuid4
 
 import uvicorn
 
 from mediamark.api.app import create_app
 from mediamark.api.security import Credential, SecurityPolicy
+from mediamark.catalog.service import CatalogService
+from mediamark.connectors.vlc.automatic import AutomaticVlc
+from mediamark.connectors.vlc.worker import VlcConnection
+from mediamark.db.database import Database
+from mediamark.ingestion.service import IntakeService
+from mediamark.local_media.compatibility import AudioCompatibility
+from mediamark.local_media.service import LocalMediaService
 
 
 class SignaledServer(uvicorn.Server):
@@ -23,17 +33,61 @@ class SignaledServer(uvicorn.Server):
 
 
 class LocalService:
-    def __init__(self, token: str, origin: str):
-        self._socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    def __init__(self, token: str, origin: str, data_dir: Path):
+        self._database = Database(data_dir)
+        self._socket = None
+        self._connection = None
+        self._local_media = None
         try:
+            intake = IntakeService(
+                self._database.uow,
+                lambda: datetime.now(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                lambda: str(uuid4()),
+            )
+            intake.recover()
+            with self._database.uow() as work:
+                work.playback.disable_source(
+                    "vlc"
+                )  # Reset stale runtime leases before opt-in restore.
+                work.playback.disable_source("mediamark")
+                work.commit()
+            catalog = CatalogService(self._database.uow, intake.clock, intake.new_id)
+            self._connection = AutomaticVlc(VlcConnection(intake), data_dir)
+            self._local_media = LocalMediaService(
+                intake, self._database.uow, AudioCompatibility(data_dir)
+            )
+            self._socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
             if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
                 self._socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             self._socket.bind(("127.0.0.1", 0))
             self.port = self._socket.getsockname()[1]
-            policy = SecurityPolicy(port=self.port, origin=origin, credential=Credential(token))
+            policy = SecurityPolicy(
+                port=self.port,
+                origin=origin,
+                credential=Credential(
+                    token,
+                    frozenset(
+                        {
+                            "status:read",
+                            "media:read",
+                            "catalog:write",
+                            "connectors:write",
+                            "playback:control",
+                            "local:play",
+                        }
+                    ),
+                ),
+            )
             ready = threading.Event()
             config = uvicorn.Config(
-                create_app(policy),
+                create_app(
+                    policy,
+                    storage_probe=self._database.check_ready,
+                    intake=intake,
+                    catalog=catalog,
+                    connection=self._connection,
+                    local_media=self._local_media,
+                ),
                 host="127.0.0.1",
                 port=self.port,
                 loop="asyncio",
@@ -72,15 +126,28 @@ class LocalService:
                 self.close()
                 raise RuntimeError("api_startup_failed")
         except BaseException:
-            self._socket.close()
+            if self._connection is not None:
+                self._connection.shutdown()
+            if self._socket is not None:
+                self._socket.close()
+            self._database.close()
             raise
 
     def close(self):
+        if self._local_media:
+            try:
+                self._local_media.close()
+            finally:
+                if self._local_media.compatibility:
+                    self._local_media.compatibility.close()
+        if self._connection:
+            self._connection.shutdown()
         self._server.should_exit = True
         self._thread.join(timeout=3)
         self._socket.close()
         if self._thread.is_alive():
             raise RuntimeError("api_shutdown_timeout")
+        self._database.close()
 
     def __enter__(self) -> LocalService:
         return self

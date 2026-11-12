@@ -38,9 +38,13 @@ Deferred continuity/discovery/analytics/sync are logical boundaries only; create
 4. Connector submits normalized observations through the same ingestion use case used by HTTP (not necessarily a loopback round trip). Transaction resolves/provisions identity, inserts event, recomputes affected projections and commits before acknowledgement.
 5. On shutdown stop intake, stop adapters, drain committed work, terminate owned backend gracefully then bounded kill. Never kill unrelated Python/VLC processes. Crashes are reconciled on the next launch with no fabricated intervals.
 
-B-012 implements [private protocol v2](SIDECAR_PROTOCOL.md) and the [authenticated API boundary](API_SECURITY.md). The frozen service acknowledges its real loopback port after HTTP startup, deriving one exact Origin from completed main-webview navigation. The desktop client checks authenticated readiness. Storage remains not configured, with no collection or single-instance enforcement. B-013/018 complete storage readiness and the remaining lifecycle flow above.
+B-013 implements [private protocol v3](SIDECAR_PROTOCOL.md), [guarded storage](STORAGE.md) and authenticated API/storage readiness. Tauri supplies the data root and observed Origin; Python validates/migrates the database under an OS lease before acknowledging its loopback listener. No collection runs yet. Database ownership is enforced, while full single-instance activation/retry UX remains B-018.
 
-## HTTP design (planned)
+B-014 implements the strict Pydantic v1 transport boundary and canonical hashing inside `ingestion`, outside pure domain. Both future HTTP and in-process producers share that boundary; [ADR-009](../decisions/ADR-009-event-validation-canonicalization.md) defines exact bytes and schema reconciliation. Storage-dependent session validation, atomic ingestion and projections remain B-015; no event route or collection runs yet.
+
+The B-015 continuation wires atomic intake, pure reduction, recovery, paginated reads and manual catalog/confirmation as documented in [PLAYBACK_PIPELINE](PLAYBACK_PIPELINE.md). Earlier B-013/014 paragraphs above are historical slice boundaries. The desktop credential reads media and writes the manual catalog; it cannot impersonate an event producer. B-041 adds the explicitly enabled VLC worker and Connections control scope, described in [ADR-012](../decisions/ADR-012-opt-in-vlc-observation.md); normal startup still collects nothing, and live desktop verification remains open.
+
+## HTTP design (implemented and planned)
 
 `GET /health` gives minimal liveness only; all other routes including `/api/v1/ready` require auth. The public health response contains no DB path, version details, history or secrets. Planned routes:
 
@@ -63,4 +67,14 @@ DB lives beneath the OS-provided application data directory, never the repositor
 
 ## Sources and proof limits
 
+Current VLC composition adds [ADR-014](../decisions/ADR-014-remembered-vlc-tracking.md): `AutomaticVlc` owns remembered consent, a narrow Windows credential port, and explicit normal-launch preferences setup; `VlcConnection` still owns observation/normalization/intake. Data-root JSON contains only nonsecret settings, so no database migration is needed. Existing source-asset file metadata powers authenticated session/progress details without changing the canonical event contract. Shutdown preserves consent while Pause/Forget revoke collection. The collector runs only within MediaMark's lifetime.
+
 Checked 2026-10-27: [Tauri Windows prerequisites](https://v2.tauri.app/start/prerequisites/) require the Windows toolchain/WebView2; [external binaries](https://v2.tauri.app/develop/sidecar/) support bundling per-target sidecars but do not establish a working Python packaging solution. [VideoLAN request documentation](https://github.com/videolan/vlc/blob/master/share/lua/http/requests/README.txt) documents status, open and seek commands. These are design inputs; neither a particular VLC release nor a packaged MediaMark build has been tested. Freeze an actual version matrix in the Phase 5 probe.
+
+## Local import/player boundary
+
+`local_media` owns reviewed import commands and one in-app observation actor; its repository uses the existing thread-owned UoW. Local/VLC adapters share only validated file identity, device and normal intake/projections. Rust grants exact imported-file asset access; React observes HTML media state, not a second persistence engine. No schema migration or domain policy change. See [ADR-018](../decisions/ADR-018-local-import-and-playback.md).
+
+## Grouped local library and player tools
+
+ADR-021 adds bounded read projections in LocalMediaRepository, detached through LocalMediaService to authenticated library routes. LibraryBrowser owns shelves/search/season details; PlayerTools owns media-element controls and session-only caption tracks. LocalPlayer drains/closes its publisher before manual numeric episode navigation. No domain/event/schema change or metadata service is required. See [ADR-021](../decisions/ADR-021-grouped-library-and-player-tools.md).

@@ -1,0 +1,18 @@
+flowchart LR
+U["User"]
+P["External player"]
+M["Metadata provider"]
+subgraph MediaMark
+A([Enable or pause a source])
+B([Import and organize media])
+C([Track playback])
+D([Browse library and history])
+E([Play or resume an item])
+F([Confirm media identity])
+G([Enrich metadata])
+H([Review notes and insights])
+I([Sync authorized devices])
+end
+U --- A & B & C & D & E & F & G & H & I
+P --- C & E
+M --- G

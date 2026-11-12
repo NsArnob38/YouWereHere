@@ -1,6 +1,6 @@
 # Development setup
 
-Phase 2 / B-010–012. The native shell now supervises the authenticated FastAPI service. It starts no media collection. The persistent database is not implemented yet; readiness reports storage as not configured.
+Phase 2 / B-010–013. The native shell supervises authenticated FastAPI and guarded SQLite storage. Readiness requires API and storage checks. No media collection or playback ingestion runs yet.
 
 ## Verified environment
 
@@ -55,7 +55,7 @@ npm.cmd run dev
 
 Open `http://127.0.0.1:1420` after the development server reports ready. The page is a static foundation screen, not a connected dashboard. Stop with Ctrl+C. Assets/fonts are local; no remote history or metadata requests are made. `package-lock.json` is committed source for reproducible installs; `node_modules` and `dist` are ignored. Engine checks reject untested Node/npm major versions.
 
-Vitest/jsdom/React Testing Library test local status and authenticated readiness requests using mocked IPC/fetch. Run `npm.cmd test` from `apps/desktop`. Backend tests cover security guards, source/frozen live HTTP, lifecycle and native process ownership. They do not test media behavior or database writes.
+Vitest/RTL test status/storage readiness with mocked IPC/fetch. Backend tests now include real SQLAlchemy/Alembic databases, write denial, commit/rollback, restart, backup and process-crash recovery. These are storage tests, not playback/event behavior.
 
 ## Project-local Rust and native prerequisites
 
@@ -91,9 +91,20 @@ From the repository root after Python/frontend setup:
 npm.cmd --prefix apps/desktop run desktop:dev
 ```
 
-Tauri runs the sidecar freeze and Vite before launching the debug shell. The main page's completed-load event provides the exact process Origin; the sidecar binds an ephemeral loopback port and acknowledges actual API startup. The UI obtains its runtime credential through restricted IPC and checks authenticated `/api/v1/ready`. No token is printed or persisted. Startup timeout is 15 seconds after bootstrap; normal shutdown waits up to 5 seconds before owned forced cleanup. Debug uses the source-tree sidecar and is not a distribution test. No global frontend shell or filesystem capabilities are granted.
+Tauri runs the freeze/Vite before launching. Completed main-page navigation provides Origin; Tauri also sends the application-local data root through private protocol v3. The sidecar acquires a database lease, validates/migrates storage, then starts loopback HTTP. The UI's authenticated readiness check requires storage ready. No token is printed or persisted. Rust has a 15 s bootstrap-readiness budget and 5 s shutdown fallback; large migration/backup workloads still need profiling. Debug uses source staging and is not a distribution test.
 
-To produce a portable local release candidate and run the complete current checks:
+For isolated manual development, set a non-secret absolute data-root override in that PowerShell session before launching:
+
+```powershell
+$env:MEDIAMARK_DATA_DIR = Join-Path (Get-Location) 'runtime/dev-data'
+npm.cmd --prefix apps/desktop run desktop:dev
+```
+
+This does not change global settings. Normal launches without the override use the OS application-local directory. Native integration tests always supply temporary roots and never inspect the user's database. The database file is `mediamark.sqlite3`; keep any WAL/SHM/journal files with it. If the main file is missing but those files remain, startup stops for recovery rather than creating an empty replacement.
+
+For the user-facing single installer, run `powershell.exe -NoProfile -File scripts/Package-Desktop.ps1`; distribute only `dist/MediaMark-Setup.exe` and open the installed MediaMark through Start. See [installation](INSTALLATION.md). The following portable workflow is for developer smoke/VM testing only, not separate user versions. Close any copy running from the test staging target first.
+
+To prepare that developer test layout and run current checks:
 
 ```powershell
 . .\scripts\Use-ProjectRust.ps1
@@ -110,8 +121,20 @@ The first native build downloads locked Rust dependencies. Only direct OS prereq
 
 The executable is `runtime/portable/MediaMark Desktop/MediaMark.exe`. Keep `mediamark-sidecar.exe` and `_internal` beside it. The stage contains no source interpreter lookup, database or credentials. Its layout is independent of working directory. Integration tests need the current staged release; build/stage before the full pytest suite. For quick source-only checks use `.\backend\.venv\Scripts\python.exe -m pytest backend/tests/api backend/tests/unit -q`.
 
-Only GET `/health` and authenticated GET `/api/v1/ready` exist. Private protocol v2 reports a real port and rejects the v1 process-only handshake; rebuild both native shell and sidecar together. There is no separate unauthenticated backend launch command, environment token, Swagger route, or fixed API port. For service-boundary details and the error contract see [API security](../architecture/API_SECURITY.md).
+The service now has authenticated playback/query/catalog routes described in [the pipeline contract](../architecture/PLAYBACK_PIPELINE.md). Private protocol v3 requires a data root and rejects v1/v2; rebuild shell and sidecar together. Readiness shows `storage=ready` after real checks; storage failure is 503 or a fixed startup status. Native single-instance handling and the OS lease prevent competing collectors. There is no environment token, Swagger route, fixed API port or public write API. See [API security](../architecture/API_SECURITY.md) and [storage/recovery](../architecture/STORAGE.md) for guarded migrations and verified new-copy restore.
+
+For an isolated synthetic desktop rehearsal, follow [foundation readiness](../planning/FOUNDATION_READINESS.md). Browser end-to-end testing uses `npm.cmd --prefix apps/desktop run test:e2e` after installing the pinned Chromium through local Playwright; set `PLAYWRIGHT_BROWSERS_PATH` to `runtime/playwright` to keep downloads project-local. The Windows workflow documents clean-checkout setup and checks; it has not run remotely yet. The first live player dependency is the explicit [VLC read probe](VLC_CONNECTION.md), not Spotify pairing.
 
 A clean Windows VM without Python is still required to establish distribution support. The local PATH-isolation tests are a narrower result. A visual Ready/normal-window-close review remains unverified because the computer-use helper's native pipe was unavailable. See [B-011 evidence](../planning/B011_SIDECAR_REPORT.md) for exact limits. No NSIS installer, signing or clean-VM success is claimed.
 
+B-041 includes httpx 0.28.1 as runtime dependency (previously dev-only) for the opt-in VLC adapter; resync the updated locked environment before rebuilding. Rebuild/stage shell and sidecar together, then use Connections in the desktop app to enter the VLC HTTP password locally. It is not saved and collection remains off on restart. See [current VLC setup](VLC_CONNECTION.md) and [adapter evidence](../planning/B041_VLC_ADAPTER_REPORT.md). Tests never use that user password or the user's data root.
+
 Primary references checked for tool selection: [Tauri Windows prerequisites](https://v2.tauri.app/start/prerequisites/), [Vite Node requirements](https://vite.dev/guide/), [PyInstaller package metadata](https://pypi.org/project/pyinstaller/), [rustup installation directories](https://rust-lang.github.io/rustup/installation/index.html). Installed package/build results are the evidence for this repository's selected versions.
+
+## Audio codec fixtures
+
+The pinned development dependency `imageio-ffmpeg==0.6.0` supplies FFmpeg for generated H.264/E-AC-3 regression fixtures only. Sync all groups with the locked command above. The packaged app does not import this module or include its binary; playback compatibility uses installed VLC. Real converter/browser regression needs VLC in a standard Windows install directory and uses isolated synthetic media/configuration.
+
+## Isolated performance probe
+
+Run backend/.venv/Scripts/python.exe scripts/benchmark_playback.py --events 100000 --session-events 200 --samples 30 from the repository root; repeat with --session-events 10000 for long sessions. The command always owns a temporary database, ignores normal data overrides and seeds synthetic canonical fixtures only. It performs no connector/native launch. Fixture generation is excluded from timing; no directory argument or real-history export is supported. Record the JSON measurements, actual cadence and machine environment with any performance claim.

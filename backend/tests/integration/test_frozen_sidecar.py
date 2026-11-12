@@ -8,21 +8,97 @@ import socket
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 from queue import Queue
+from uuid import uuid4
 
 import httpx
 import pytest
 
+from mediamark.connectors.simulation import simulate
+from mediamark.db.database import Database
+from mediamark.domain.storage import Device
+
 ROOT = Path(__file__).resolve().parents[3]
 STAGED = ROOT / "apps/desktop/src-tauri/binaries"
+
+
+def test_frozen_reads_real_playback_and_catalog_without_write_authority(frozen, tmp_path):
+    data = tmp_path / "synthetic-data"
+    simulate(data)
+    process = subprocess.Popen(
+        [str(frozen)],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        cwd=tmp_path,
+    )
+    try:
+        process.stdin.write(
+            json.dumps(
+                {
+                    "protocol_version": 3,
+                    "type": "bootstrap",
+                    "token": "a" * 64,
+                    "nonce": "b" * 64,
+                    "origin": "http://tauri.localhost",
+                    "data_dir": str(data),
+                }
+            )
+            + "\n"
+        )
+        process.stdin.flush()
+        frames = Queue()
+        threading.Thread(
+            target=lambda: frames.put(process.stdout.readline(4097)), daemon=True
+        ).start()
+        ready = json.loads(frames.get(timeout=15))
+        assert ready["type"] == "ready" and ready["frozen"]
+        with httpx.Client(
+            base_url=f"http://127.0.0.1:{ready['port']}",
+            headers={"Authorization": "Bearer " + "a" * 64},
+            timeout=5,
+            trust_env=False,
+        ) as client:
+            progress = client.get("/api/v1/progress").json()["items"][0]
+            assert progress["position_ms"] == 754000
+            assert client.get("/api/v1/sessions").json()["items"][0]["active_time_ms"] == 4000
+            assert client.get("/api/v1/catalog/playable-items").status_code == 200
+            assert client.post("/api/v1/playback-events", json={}).status_code == 403
+            assert not client.get("/api/v1/connectors").json()["vlc"]["enabled"]
+            with socket.socket() as other_owner:
+                other_owner.bind(("127.0.0.1", 0))
+                other_owner.listen()
+                response = client.post(
+                    "/api/v1/connectors/vlc/enable",
+                    json={"port": other_owner.getsockname()[1], "password": "synthetic-vlc-secret"},
+                )
+                assert response.status_code == 202
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    status = client.get("/api/v1/connectors").json()["vlc"]
+                    if status["state"] == "failed":
+                        break
+                    time.sleep(0.05)
+                assert status["error_code"] == "wrong_endpoint_owner"
+                assert "synthetic-vlc-secret" not in json.dumps(status)
+                assert client.post("/api/v1/connectors/vlc/disable").status_code == 200
+        process.stdin.close()
+        assert process.wait(timeout=5) == 0
+        assert process.stderr.read() == ""
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.wait(timeout=5)
 
 
 @pytest.fixture(scope="module")
 def frozen(tmp_path_factory):
     source = STAGED / "mediamark-sidecar-x86_64-pc-windows-msvc.exe"
     assert source.exists(), "Run scripts/Build-Sidecar.ps1 before frozen integration tests"
-    target = tmp_path_factory.mktemp("MediaMark path with spaces é") / "portable"
+    target = tmp_path_factory.mktemp("MediaMark path with spaces Ã©") / "portable"
     shutil.copytree(STAGED, target)
     return target / source.name
 
@@ -37,13 +113,14 @@ def test_portable_path_with_no_python_on_path_and_no_secret_output(frozen, tmp_p
     env.pop("PYTHONPATH", None)
     assert shutil.which("python", path=env["PATH"]) is None
     bootstrap = {
-        "protocol_version": 2,
+        "protocol_version": 3,
         "type": "bootstrap",
         "token": "a" * 64,
         "nonce": "b" * 64,
         "origin": "http://tauri.localhost",
+        "data_dir": str(tmp_path / "data"),
     }
-    shutdown = {"protocol_version": 2, "type": "shutdown", "nonce": "b" * 64}
+    shutdown = {"protocol_version": 3, "type": "shutdown", "nonce": "b" * 64}
     result = subprocess.run(
         [str(frozen)],
         input=json.dumps(bootstrap) + "\n" + json.dumps(shutdown) + "\n",
@@ -88,11 +165,12 @@ def test_live_api_readiness_auth_origin_limits_and_eof_cleanup(frozen, runtime, 
         cwd=tmp_path,
     )
     bootstrap = {
-        "protocol_version": 2,
+        "protocol_version": 3,
         "type": "bootstrap",
         "token": "a" * 64,
         "nonce": "b" * 64,
         "origin": "http://tauri.localhost",
+        "data_dir": str(tmp_path / "data"),
     }
     port = None
     try:
@@ -104,7 +182,7 @@ def test_live_api_readiness_auth_origin_limits_and_eof_cleanup(frozen, runtime, 
         ).start()
         line = frames.get(timeout=15)
         ready = json.loads(line)
-        assert ready["protocol_version"] == 2
+        assert ready["protocol_version"] == 3
         assert ready["nonce"] == bootstrap["nonce"]
         assert "a" * 64 not in line
         assert ready["frozen"] is (runtime == "frozen")
@@ -118,7 +196,7 @@ def test_live_api_readiness_auth_origin_limits_and_eof_cleanup(frozen, runtime, 
             headers = {"Authorization": "Bearer " + "a" * 64, "Origin": "http://tauri.localhost"}
             response = client.get("/api/v1/ready", headers=headers)
             assert response.status_code == 200
-            assert response.json()["components"] == {"api": "ready", "storage": "not_configured"}
+            assert response.json()["components"] == {"api": "ready", "storage": "ready"}
             assert response.headers["access-control-allow-origin"] == "http://tauri.localhost"
             assert (
                 client.get("/api/v1/ready", headers={**headers, "Origin": "null"}).status_code
@@ -147,3 +225,52 @@ def test_live_api_readiness_auth_origin_limits_and_eof_cleanup(frozen, runtime, 
     if port:
         with pytest.raises(OSError), socket.create_connection(("127.0.0.1", port), timeout=1):
             pass
+    # Seed through a real transaction, then boot the same source/frozen service again.
+    value = Device(uuid4(), "Synthetic persisted device", "windows")
+    with Database(tmp_path / "data") as database:
+        with database.uow() as work:
+            work.devices.add(value)
+            work.commit()
+    result = subprocess.run(
+        command,
+        input=json.dumps(bootstrap) + "\n",
+        capture_output=True,
+        text=True,
+        cwd=tmp_path,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 0
+    assert json.loads(result.stdout)["type"] == "ready"
+    with Database(tmp_path / "data") as reopened:
+        with reopened.uow() as work:
+            assert work.devices.get(value.id) == value
+
+
+def test_frozen_corrupt_storage_fails_before_listening_and_never_exposes_path(frozen, tmp_path):
+    root = tmp_path / "private-data-folder"
+    root.mkdir()
+    source = root / "mediamark.sqlite3"
+    source.write_bytes(b"synthetic corrupt SQLite")
+    bootstrap = {
+        "protocol_version": 3,
+        "type": "bootstrap",
+        "token": "a" * 64,
+        "nonce": "b" * 64,
+        "origin": "http://tauri.localhost",
+        "data_dir": str(root),
+    }
+    result = subprocess.run(
+        [str(frozen)],
+        input=json.dumps(bootstrap) + "\n",
+        text=True,
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    assert result.returncode == 2
+    assert json.loads(result.stdout)["error_code"] == "storage_unavailable"
+    assert '"type": "ready"' not in result.stdout
+    assert "private-data-folder" not in result.stdout + result.stderr
+    assert "a" * 64 not in result.stdout + result.stderr
+    assert source.read_bytes() == b"synthetic corrupt SQLite"

@@ -31,7 +31,7 @@
     },
     "source": {
       "type": "string",
-      "pattern": "^[a-z][a-z0-9_]{0,31}$"
+      "pattern": "^[a-z][a-z0-9_]{0,31}(?![\\s\\S])"
     },
     "source_item_key": {
       "type": "string",

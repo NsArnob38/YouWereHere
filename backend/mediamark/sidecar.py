@@ -8,11 +8,13 @@ import os
 import sys
 from collections.abc import Callable
 from contextlib import AbstractContextManager
+from pathlib import Path
 from typing import BinaryIO, Literal, Protocol, TextIO
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from mediamark.core.service import LocalService
+from mediamark.db.errors import StorageError
 
 MAX_FRAME_BYTES = 4096
 
@@ -23,16 +25,17 @@ class ApiEndpoint(Protocol):
 
 class Bootstrap(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    protocol_version: int = Field(strict=True, ge=2, le=2)
+    protocol_version: int = Field(strict=True, ge=3, le=3)
     type: Literal["bootstrap"]
     token: str = Field(pattern=r"^[0-9a-f]{64}$", min_length=64, max_length=64, repr=False)
     nonce: str = Field(pattern=r"^[0-9a-f]{64}$", min_length=64, max_length=64)
     origin: Literal["http://127.0.0.1:1420", "http://tauri.localhost"]
+    data_dir: str = Field(min_length=1, max_length=1024, repr=False)
 
 
 class Shutdown(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    protocol_version: int = Field(strict=True, ge=2, le=2)
+    protocol_version: int = Field(strict=True, ge=3, le=3)
     type: Literal["shutdown"]
     nonce: str = Field(pattern=r"^[0-9a-f]{64}$", min_length=64, max_length=64)
 
@@ -48,14 +51,16 @@ def serve(
     stdin: BinaryIO,
     stdout: TextIO,
     *,
-    service_factory: Callable[[str, str], AbstractContextManager[ApiEndpoint]] = LocalService,
+    service_factory: Callable[[str, str, Path], AbstractContextManager[ApiEndpoint]] = LocalService,
 ) -> int:
     """Emit readiness only after a valid private bootstrap; EOF relinquishes ownership."""
     try:
         bootstrap = Bootstrap.model_validate_json(read_frame(stdin))
-        with service_factory(bootstrap.token, bootstrap.origin) as service:
+        with service_factory(
+            bootstrap.token, bootstrap.origin, Path(bootstrap.data_dir)
+        ) as service:
             ready = {
-                "protocol_version": 2,
+                "protocol_version": 3,
                 "type": "ready",
                 "nonce": bootstrap.nonce,
                 "process_id": os.getpid(),
@@ -69,6 +74,25 @@ def serve(
                 return 0
             shutdown = Shutdown.model_validate_json(frame)
             return 0 if hmac.compare_digest(shutdown.nonce, bootstrap.nonce) else 2
+    except StorageError as error:
+        # The code is generated internally. Never serialize paths, SQL, or exception details.
+        stdout.write(
+            json.dumps(
+                {
+                    "protocol_version": 3,
+                    "type": "failed",
+                    "nonce": bootstrap.nonce,
+                    "process_id": os.getpid(),
+                    "frozen": bool(getattr(sys, "frozen", False)),
+                    "error_code": "storage_in_use"
+                    if str(error) == "storage_in_use"
+                    else "storage_unavailable",
+                }
+            )
+            + "\n"
+        )
+        stdout.flush()
+        return 2
     except (ValidationError, ValueError, OSError, RuntimeError):
         # Never echo validation details: they can contain the runtime token.
         return 2

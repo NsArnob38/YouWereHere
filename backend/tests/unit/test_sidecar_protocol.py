@@ -1,6 +1,7 @@
 import io
 import json
 from contextlib import contextmanager
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -9,7 +10,7 @@ from mediamark.sidecar import serve as serve_sidecar
 
 
 @contextmanager
-def stub_service(_token, _origin):
+def stub_service(_token, _origin, _directory):
     yield SimpleNamespace(port=43123)
 
 
@@ -19,11 +20,12 @@ def serve(stdin, stdout):
 
 def bootstrap(**changes):
     return {
-        "protocol_version": 2,
+        "protocol_version": 3,
         "type": "bootstrap",
         "token": "a" * 64,
         "nonce": "b" * 64,
         "origin": "http://tauri.localhost",
+        "data_dir": str(Path.cwd() / "runtime/test-data"),
     } | changes
 
 
@@ -35,7 +37,7 @@ def test_readiness_excludes_token_and_shutdown_matches_nonce():
     output = io.StringIO()
     data = frame(bootstrap()) + frame(
         {
-            "protocol_version": 2,
+            "protocol_version": 3,
             "type": "shutdown",
             "nonce": "b" * 64,
         }
@@ -58,7 +60,7 @@ def test_readiness_excludes_token_and_shutdown_matches_nonce():
         b"x" * 4097 + b"\n",
         frame(bootstrap(protocol_version=1)),
         frame(bootstrap(protocol_version=True)),
-        frame(bootstrap(protocol_version=2.0)),
+        frame(bootstrap(protocol_version=3.0)),
         frame(bootstrap(token="short")),
         frame(bootstrap(extra="unexpected")),
         frame(bootstrap(origin="null")),
@@ -79,7 +81,7 @@ def test_wrong_shutdown_nonce_is_rejected_without_echo():
     output = io.StringIO()
     data = frame(bootstrap()) + frame(
         {
-            "protocol_version": 2,
+            "protocol_version": 3,
             "type": "shutdown",
             "nonce": "c" * 64,
         }

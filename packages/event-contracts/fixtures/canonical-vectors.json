@@ -1,0 +1,95 @@
+[
+  {
+    "name": "snapshot",
+    "event": {
+      "schema_version": 1,
+      "event_id": "10000000-0000-4000-8000-000000000000",
+      "session_id": "20000000-0000-4000-8000-000000000001",
+      "device_id": "30000000-0000-4000-8000-000000000001",
+      "connector_instance_id": "40000000-0000-4000-8000-000000000001",
+      "source": "simulation",
+      "source_item_key": "synthetic-file-001",
+      "sequence": 0,
+      "event_type": "snapshot",
+      "occurred_at": "2026-10-27T10:00:00.000Z",
+      "observed_monotonic_ms": 0,
+      "position_ms": 0,
+      "duration_ms": 1200000,
+      "playback_rate": 1.0,
+      "observed_state": "playing",
+      "reason": "startup"
+    },
+    "canonical_json": "{\"connector_instance_id\":\"40000000-0000-4000-8000-000000000001\",\"device_id\":\"30000000-0000-4000-8000-000000000001\",\"duration_ms\":1200000,\"event_id\":\"10000000-0000-4000-8000-000000000000\",\"event_type\":\"snapshot\",\"observed_monotonic_ms\":0,\"observed_state\":\"playing\",\"occurred_at\":\"2026-10-27T10:00:00.000Z\",\"playback_rate\":1.0,\"position_ms\":0,\"reason\":\"startup\",\"schema_version\":1,\"sequence\":0,\"session_id\":\"20000000-0000-4000-8000-000000000001\",\"source\":\"simulation\",\"source_item_key\":\"synthetic-file-001\"}",
+    "sha256": "b5cee4b7b30bdacdefe9bd7a40957d57ecf5e10c8c9a623ae09daf12391d529a"
+  },
+  {
+    "name": "unicode-null",
+    "event": {
+      "schema_version": 1,
+      "event_id": "10000000-0000-4000-8000-000000000000",
+      "session_id": "20000000-0000-4000-8000-000000000001",
+      "device_id": "30000000-0000-4000-8000-000000000001",
+      "connector_instance_id": "40000000-0000-4000-8000-000000000001",
+      "source": "simulation",
+      "source_item_key": "বাংলা 🎬",
+      "sequence": 0,
+      "event_type": "snapshot",
+      "occurred_at": "2026-10-27T10:00:00.000Z",
+      "observed_monotonic_ms": 0,
+      "position_ms": null,
+      "duration_ms": null,
+      "playback_rate": 1.0,
+      "observed_state": "playing",
+      "reason": "startup"
+    },
+    "canonical_json": "{\"connector_instance_id\":\"40000000-0000-4000-8000-000000000001\",\"device_id\":\"30000000-0000-4000-8000-000000000001\",\"duration_ms\":null,\"event_id\":\"10000000-0000-4000-8000-000000000000\",\"event_type\":\"snapshot\",\"observed_monotonic_ms\":0,\"observed_state\":\"playing\",\"occurred_at\":\"2026-10-27T10:00:00.000Z\",\"playback_rate\":1.0,\"position_ms\":null,\"reason\":\"startup\",\"schema_version\":1,\"sequence\":0,\"session_id\":\"20000000-0000-4000-8000-000000000001\",\"source\":\"simulation\",\"source_item_key\":\"বাংলা 🎬\"}",
+    "sha256": "4adb7c699ff9c186e67ed510e1bc4d4d4e73653853d8dbd38e5ba7ca5d10195b"
+  },
+  {
+    "name": "end-evidence",
+    "event": {
+      "schema_version": 1,
+      "event_id": "10000000-0000-4000-8000-000000000007",
+      "session_id": "20000000-0000-4000-8000-000000000001",
+      "device_id": "30000000-0000-4000-8000-000000000001",
+      "connector_instance_id": "40000000-0000-4000-8000-000000000001",
+      "source": "simulation",
+      "source_item_key": "synthetic-file-001",
+      "sequence": 7,
+      "event_type": "end",
+      "occurred_at": "2026-10-27T10:00:14.000Z",
+      "observed_monotonic_ms": 14000,
+      "position_ms": 754000,
+      "duration_ms": 1200000,
+      "playback_rate": 0.5,
+      "observed_state": "stopped",
+      "reason": "natural_end",
+      "end_evidence": "near_end_observations"
+    },
+    "canonical_json": "{\"connector_instance_id\":\"40000000-0000-4000-8000-000000000001\",\"device_id\":\"30000000-0000-4000-8000-000000000001\",\"duration_ms\":1200000,\"end_evidence\":\"near_end_observations\",\"event_id\":\"10000000-0000-4000-8000-000000000007\",\"event_type\":\"end\",\"observed_monotonic_ms\":14000,\"observed_state\":\"stopped\",\"occurred_at\":\"2026-10-27T10:00:14.000Z\",\"playback_rate\":0.5,\"position_ms\":754000,\"reason\":\"natural_end\",\"schema_version\":1,\"sequence\":7,\"session_id\":\"20000000-0000-4000-8000-000000000001\",\"source\":\"simulation\",\"source_item_key\":\"synthetic-file-001\"}",
+    "sha256": "3cac080d085f38fc25fb06746c4c0b978c503615f2fbad547b145408a54260ca"
+  },
+  {
+    "name": "scientific-rate",
+    "event": {
+      "schema_version": 1,
+      "event_id": "10000000-0000-4000-8000-000000000000",
+      "session_id": "20000000-0000-4000-8000-000000000001",
+      "device_id": "30000000-0000-4000-8000-000000000001",
+      "connector_instance_id": "40000000-0000-4000-8000-000000000001",
+      "source": "simulation",
+      "source_item_key": "synthetic-file-001",
+      "sequence": 0,
+      "event_type": "snapshot",
+      "occurred_at": "2026-10-27T10:00:00.000Z",
+      "observed_monotonic_ms": 0,
+      "position_ms": 0,
+      "duration_ms": 1200000,
+      "playback_rate": 1e-07,
+      "observed_state": "playing",
+      "reason": "startup"
+    },
+    "canonical_json": "{\"connector_instance_id\":\"40000000-0000-4000-8000-000000000001\",\"device_id\":\"30000000-0000-4000-8000-000000000001\",\"duration_ms\":1200000,\"event_id\":\"10000000-0000-4000-8000-000000000000\",\"event_type\":\"snapshot\",\"observed_monotonic_ms\":0,\"observed_state\":\"playing\",\"occurred_at\":\"2026-10-27T10:00:00.000Z\",\"playback_rate\":1e-07,\"position_ms\":0,\"reason\":\"startup\",\"schema_version\":1,\"sequence\":0,\"session_id\":\"20000000-0000-4000-8000-000000000001\",\"source\":\"simulation\",\"source_item_key\":\"synthetic-file-001\"}",
+    "sha256": "0de9ef05cdf3c036059aa12073ee85cc778386d8e3d6ab444fad6d8c689ce6ac"
+  }
+]
