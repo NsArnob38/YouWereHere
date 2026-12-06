@@ -37,6 +37,45 @@ class LocalMediaService:
         source = validated_file(item["file_path"], item["source_key"])
         return str(self.compatibility.playback_file(source) if self.compatibility else source)
 
+    def stream(self, identity):
+        item = self.file(identity)
+        if self.compatibility is None:
+            return {"streaming": False}
+        try:
+            return self.compatibility.begin_stream(
+                validated_file(item["file_path"], item["source_key"])
+            )
+        except PlaybackError:
+            raise
+        except (OSError, ValueError, UnicodeError):
+            raise PlaybackError("stream_cache_unavailable", 409) from None
+
+    def stream_data(self, identity, stream, segment=None, cancelled=None):
+        item = self.file(identity)
+        source = validated_file(item["file_path"], item["source_key"])
+        manager = self.compatibility.segments if self.compatibility else None
+        if manager is None:
+            raise PlaybackError("stream_closed", 409)
+        try:
+            return (
+                manager.manifest(source, stream)
+                if segment is None
+                else manager.segment(source, stream, segment, cancelled)
+            )
+        except PlaybackError:
+            raise
+        except (OSError, ValueError, UnicodeError):
+            raise PlaybackError("stream_cache_unavailable", 409) from None
+
+    def close_stream(self, identity, stream):
+        # Cancellation must still work if the registered original disappeared.
+        with self.uow() as work:
+            item = work.local_media.get(identity)
+        manager = self.compatibility.segments if self.compatibility else None
+        if manager:
+            manager.cancel(item["file_path"], stream)
+        return {"status": "closed"}
+
     def import_files(self, command: ImportFiles):
         files = []
         for entry in command.files:

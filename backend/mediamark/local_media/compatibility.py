@@ -82,8 +82,10 @@ class AudioCompatibility:
         self.converter = converter or VlcAudioConverter()
         self.check_converter = check_converter
         self.lock, self.stop = threading.RLock(), threading.Event()
+        self.processing = threading.Lock()
         self.job, self.thread = None, None
         self.jobs, self.owned = {}, set()
+        self.segments = None
         try:
             self._initialize_cache()
             self.available = True
@@ -170,7 +172,10 @@ class AudioCompatibility:
 
             def run():
                 try:
-                    self.converter(source, partial, self.stop)
+                    with self.processing:
+                        if self.segments:
+                            self.segments.clear_cached()
+                        self.converter(source, partial, self.stop)
                     tracks, lengths = mp4_metadata(partial)
                     if not {b"avc1", b"mp4a"} <= tracks or not lengths or min(lengths) <= 0:
                         raise ValueError("invalid_conversion")
@@ -207,8 +212,34 @@ class AudioCompatibility:
                 return validated_file(str(self.jobs[self._identity(source)]["path"]))
             return source
 
+    def begin_stream(self, source):
+        if source.suffix.lower() != ".mkv":
+            return {"streaming": False}
+        try:
+            codecs, duration = mkv_metadata(source)
+        except (ValueError, OSError, UnicodeError, IndexError):
+            return {"streaming": False}
+        if not (codecs & {"A_EAC3", "A_AC3", "A_DTS"} and "V_MPEG4/ISO/AVC" in codecs and duration):
+            return {"streaming": False}
+        from mediamark.local_media.segments import PlaybackSegments
+
+        with self.lock:
+            if self.stop.is_set():
+                raise PlaybackError("audio_preparation_cancelled", 409)
+            if self.segments is None:
+                self.segments = PlaybackSegments(
+                    self.root.parent,
+                    worker=self.processing,
+                    cache_extra=lambda: sum(
+                        p.stat().st_size for p in self.root.iterdir() if p.is_file()
+                    ),
+                )
+            return self.segments.begin(source)
+
     def close(self):
         self.stop.set()
+        if self.segments:
+            self.segments.close()
         if self.thread:
             self.thread.join(timeout=8)
             if self.thread.is_alive():

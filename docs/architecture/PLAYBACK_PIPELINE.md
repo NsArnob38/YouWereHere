@@ -48,3 +48,28 @@ LocalPlayer owns each mounted lifetime and pending setup. A finish action cancel
 ## Performance boundary (ADR-023)
 
 Event reads select canonical payload/ordinal/receipt/digest directly without ORM entity hydration. Intake passes its immutable reduction to same-UoW progress rebuilding, used only if that exact session is selected; otherwise reduce selected history as before. Recovery/replay/catalog default to full reduction. No persistent cache or schema change. See [ADR-023](../decisions/ADR-023-playback-performance-measurement.md).
+
+## Long-session acceleration design
+
+ADR-024 selects an ephemeral database-owned bounded cache, indexed raw-sequence neighbors and a guarded pure append step, with full replay for cold/stale/out-of-order histories. Runtime integration is verified locally in v0.3.4; the full reducer remains the independent fallback oracle. Publication/invalidation and failure gates are specified in [SESSION_ACCELERATION](SESSION_ACCELERATION.md). No schema, contract, reducer-policy or API shape changes have been applied.
+
+## Runtime continuation - 2026-11-19
+
+B-044c runtime integration is implemented locally in v0.3.4: indexed neighbor validation, pure append state, a Database-owned 128-entry LRU and commit/read-only publication guards. Schema, event contract and policy-v1 remain unchanged. Cold, late, recovered and invalidated histories retain full replay. The prior design-only status above is historical. See [runtime validation and measurements](../planning/B044_LONG_SESSION_RUNTIME_REPORT.md) for acceptance and remaining release gates.
+
+## On-demand compatibility transport (ADR-026)
+
+The original source asset remains the event/bookmark identity. On an explicit in-app open, supported H.264 MKV audio can use `PlaybackSegments` rather than waiting for a complete MP4. The client lazily loads a local hls.js engine, uses the server's current saved position to select the first section and keeps the media element's full original timeline. Source preparation never creates playback evidence; the existing metadata-restore and publisher rules still govern observations.
+
+All routes below retain exact Host/Origin/auth and `local:play` scope, with no credential query strings or arbitrary path input:
+
+| Route under `/api/v1/local-media/{asset}` | Operation |
+|---|---|
+| `POST /stream` | Explicitly create a source-bound stream UUID, or return direct/fallback capability |
+| `GET /stream/{id}/index.m3u8` | Bounded full-timeline VOD manifest; no conversion/history mutation |
+| `GET /stream/{id}/segment/{number}.ts` | Generate/reuse only that bounded two-second section and publish verified complete bytes |
+| `POST /stream/{id}/close` | Cancel the issued stream, settle owned work and acknowledge; no user player control |
+
+`VlcSegmentConverter` implements an injected typed boundary and uses installed VLC with ignored config, dummy outputs, no HTTP and owned process lifetime. It re-encodes short video sections for independent seek points; stereo/quality tradeoffs are disclosed. The shared processing lock and combined full/fragment cache budget preserve bounds. Unknown files/markers, changed sources, invalid indices and incomplete output fail safely. Cancellation can resolve an issued asset from storage even if its original disappeared. See [decision and limits](../decisions/ADR-026-on-demand-compatible-playback.md) and [evidence](../planning/B052_FAST_PLAYBACK_REPORT.md).
+
+ADR-027 normalizes owned section PTS/DTS/PCR onto one continuous original-time clock. The converter uses bounded decode preroll/tail and all-intra video, then trims the requested interval. HTTP disconnect cancels queued/running work for that request without closing the stream; cancellation is rechecked before publication. See [seek correction](../decisions/ADR-027-short-sections-and-abandoned-seeks.md).

@@ -16,6 +16,12 @@ it("clamps skips, changes speed, and scopes shortcuts away from form controls", 
   fireEvent.change(screen.getByLabelText("Playback speed"), { target: { value: "1.5" } }); expect(video.playbackRate).toBe(1.5);
   video.currentTime = 15; fireEvent.keyDown(region, { key: "j" }); expect(video.currentTime).toBe(5);
   const input = document.createElement("input"); region.append(input); fireEvent.keyDown(input, { key: "l" }); expect(video.currentTime).toBe(5);
+  const nativeKey = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
+  video.dispatchEvent(nativeKey); expect(nativeKey.defaultPrevented).toBe(false); expect(video.currentTime).toBe(5);
+  const edit = document.createElement("div"); edit.setAttribute("contenteditable", "plaintext-only"); region.append(edit);
+  fireEvent.keyDown(edit, { key: "l" }); expect(video.currentTime).toBe(5);
+  const modified = new KeyboardEvent("keydown", { key: "l", ctrlKey: true, bubbles: true, cancelable: true });
+  region.dispatchEvent(modified); expect(modified.defaultPrevented).toBe(false); expect(video.currentTime).toBe(5);
   view.unmount(); region.remove();
 });
 

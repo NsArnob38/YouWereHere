@@ -20,6 +20,7 @@ from sqlalchemy.pool import NullPool
 from mediamark.db.backup import snapshot
 from mediamark.db.errors import StorageError
 from mediamark.db.lease import DatabaseLease
+from mediamark.db.reduction_cache import ReductionCache
 from mediamark.db.schema import HEAD, MIGRATIONS, verify
 from mediamark.repositories.unit_of_work import SqlAlchemyUnitOfWork
 
@@ -51,12 +52,17 @@ def local_directory(path: Path) -> Path:
 
 class Database:
     def __init__(
-        self, directory: Path, *, migration_runner: Callable[[Connection], None] = run_migrations
+        self,
+        directory: Path,
+        *,
+        migration_runner: Callable[[Connection], None] = run_migrations,
+        cache_capacity: int = 128,
     ):
         self.write_lock = threading.Lock()
         self.is_open = False
         self._lease = None
         self.engine = None
+        self.reductions = ReductionCache(cache_capacity)
         try:
             self.directory = local_directory(directory)
             self.directory.mkdir(parents=True, exist_ok=True)
@@ -112,6 +118,21 @@ class Database:
                 if mode not in {"IMMEDIATE", "DEFERRED"}:
                     raise StorageError("invalid_transaction_mode")
                 connection.exec_driver_sql("BEGIN " + mode)
+
+            @event.listens_for(self.engine, "before_cursor_execute")
+            def detect_mutation(connection, _cursor, statement, _parameters, _context, _many):
+                sql = statement.lstrip().upper()
+                if sql.startswith(("SELECT", "BEGIN ")) or sql.rstrip(";") in {
+                    "PRAGMA FOREIGN_KEYS",
+                    "PRAGMA INTEGRITY_CHECK",
+                    "PRAGMA FOREIGN_KEY_CHECK",
+                }:
+                    return
+                view = connection.info.get("reduction_view")
+                if view is None:
+                    self.reductions.clear()
+                else:
+                    view.mutation()
 
             if current is None:
                 if existed:
@@ -178,6 +199,7 @@ class Database:
             raise StorageError("storage_busy")
         try:
             self.is_open = False
+            self.reductions.clear()
             self.engine.dispose()
             self._lease.close()
         finally:

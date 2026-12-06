@@ -3,11 +3,13 @@ from __future__ import annotations
 import threading
 from uuid import UUID
 
+from sqlalchemy import event
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from mediamark.db.errors import StorageError
 from mediamark.db.models import DevicesRow
+from mediamark.db.reduction_cache import ReductionView
 from mediamark.domain.storage import Device
 from mediamark.repositories.catalog import SqlAlchemyCatalogRepository
 from mediamark.repositories.local_media import SqlAlchemyLocalMedia
@@ -78,8 +80,21 @@ class SqlAlchemyUnitOfWork:
                 expire_on_commit=False,
                 autoflush=False,
             )
+            self.reductions = ReductionView(self._database.reductions)
+
+            @event.listens_for(self._session, "after_begin")
+            def bind_cache(_session, _transaction, connection):
+                connection.info["reduction_view"] = self.reductions
+                self._connection_info = connection.info
+
+            @event.listens_for(self._session, "before_flush")
+            def note_flush(_session, _flush_context, _instances):
+                self.reductions.mutation()
+
             self.devices = SqlAlchemyDeviceRepository(self._session, self._owner)
-            self.playback = SqlAlchemyPlaybackRepository(self._session, self.devices)
+            self.playback = SqlAlchemyPlaybackRepository(
+                self._session, self.devices, self.reductions
+            )
             self.catalog = SqlAlchemyCatalogRepository(self._session, self.playback)
             self.local_media = SqlAlchemyLocalMedia(self._session, self.devices)
             return self
@@ -99,18 +114,37 @@ class SqlAlchemyUnitOfWork:
             self._session.commit()
             self._committed = True
             self.devices._writable = False
+            self.reductions.publish()
         except SQLAlchemyError:
+            self.reductions.discard()
             raise StorageError("storage_commit_failed") from None
 
     def rollback(self):
         self._assert_owner()
         self._session.rollback()
+        self.reductions.discard()
 
     def __exit__(self, *_args):
         self._assert_owner()
         try:
+            readonly = (
+                not self._committed
+                and not self.reductions.mutated
+                and not (_args and _args[0])
+                and not (self._session.new or self._session.dirty or self._session.deleted)
+            )
             self._session.rollback()  # Default rollback, even on an ordinary uncommitted exit.
+            if readonly:
+                self.reductions.publish()
+            else:
+                self.reductions.discard()
         finally:
+            connection_info = getattr(self, "_connection_info", None)
+            if (
+                connection_info is not None
+                and connection_info.get("reduction_view") is self.reductions
+            ):
+                connection_info.pop("reduction_view")
             self.devices._active = False
             try:
                 self._session.close()

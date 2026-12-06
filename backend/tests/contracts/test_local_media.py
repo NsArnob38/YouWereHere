@@ -309,8 +309,14 @@ def test_local_api_scopes_sanitization_and_observations(setup):
                     assert (
                         await client.get(f"/api/v1/local-media/{uuid4()}/neighbors")
                     ).status_code == 403
+                    assert (
+                        await client.get(f"/api/v1/local-media/{uuid4()}/original")
+                    ).status_code == 403
                 if "local:play" in scopes:
                     asset = result.json()["items"][0]["id"]
+                    original = f"/api/v1/local-media/{asset}/original"
+                    assert (await client.get(original)).json() == {"file_path": str(file)}
+                    assert (await client.get(original + "?path=ignored")).status_code == 422
                     body = (await client.post(f"/api/v1/local-media/{asset}/play")).json()
                     assert (
                         await client.post(

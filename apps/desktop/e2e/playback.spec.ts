@@ -6,6 +6,7 @@ import { resolve, sep } from "node:path";
 import { createInterface } from "node:readline";
 import { once } from "node:events";
 import { createServer, type AddressInfo } from "node:net";
+import { contrastAudit } from "./contrast";
 
 const repo = resolve(import.meta.dirname, "../../..");
 const python = resolve(repo, "backend/.venv/Scripts/python.exe");
@@ -78,6 +79,104 @@ test("H264 and EAC3 imports prepare AAC audio and decode with the original bookm
   }
 });
 
+test("on-demand compatibility opens, seeks and restores a long file without full-file preparation", async ({ page }) => {
+  const root = mkdtempSync(resolve(tmpdir(), "mediamark-fast-playback-"));
+  let backend: Awaited<ReturnType<typeof startBackend>> | undefined;
+  try {
+    execFileSync(python, ["-c", "import sys,runpy;from pathlib import Path;runpy.run_path(sys.argv[1])['synthetic_source'](Path(sys.argv[2]),300)", resolve(repo, "backend/tests/integration/test_audio_converter_vlc.py"), root], { cwd: resolve(repo, "backend"), windowsHide: true, timeout: 30000 });
+    const file = resolve(root, "Generated S01E01.mkv");
+    const sourceHandle = openSync(file, "r"), originalSize = fstatSync(sourceHandle).size;
+    closeSync(sourceHandle);
+    backend = await startBackend(resolve(root, "data"));
+    const connection = backend.connection, headers = { Authorization: `Bearer ${connection.token}`, "Content-Type": "application/json" };
+    const imported = await (await fetch(`${connection.base_url}/api/v1/local-media/import`, { method: "POST", headers, body: JSON.stringify({ kind: "movie", files: [{ path: file, title: "Synthetic long file" }] }) })).json();
+    const asset = imported.items[0].id, segments: number[] = [];
+    let wholeFilePreparation = 0;
+    page.on("request", request => {
+      if (request.url().includes(`/local-media/${asset}/prepare`)) wholeFilePreparation++;
+      const match = /\/segment\/(\d+)\.ts$/.exec(request.url());
+      if (match) { segments.push(Number(match[1])); expect(request.headers().authorization).toBe(headers.Authorization); expect(new URL(request.url()).search).toBe(""); }
+    });
+    await page.addInitScript(connection => {
+      const target = window as unknown as { isTauri: boolean; __TAURI_INTERNALS__: { invoke: (command: string) => Promise<unknown> } };
+      target.isTauri = true; target.__TAURI_INTERNALS__ = { invoke: async command => {
+        if (command === "api_bootstrap") return connection;
+        if (command === "prepare_media_file") throw new Error("Fast compatibility must not wait for a whole-file grant");
+        return { phase: "ready", error_code: null };
+      } };
+    }, connection);
+    await page.goto("/"); await page.getByRole("button", { name: "Library", exact: true }).click();
+    await page.getByRole("button", { name: "Open Synthetic long file", exact: true }).click();
+    const video = page.locator("video"), started = performance.now();
+    await page.getByRole("button", { name: "Play here", exact: true }).click();
+    await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(2);
+    const initialMs = performance.now() - started;
+    expect(await video.evaluate(element => (element as HTMLVideoElement).duration)).toBeCloseTo(300, 0);
+    await video.evaluate(async element => {
+      const media = element as HTMLVideoElement, audio = new AudioContext(); await audio.resume();
+      const analyser = audio.createAnalyser(); audio.createMediaElementSource(media).connect(analyser); analyser.connect(audio.destination);
+      (window as unknown as { fastAnalyser: AnalyserNode }).fastAnalyser = analyser;
+      const evidence = { consecutiveQuiet: 0, maxQuiet: 0, samples: 0, timer: 0 };
+      (window as unknown as { fastAudio: typeof evidence }).fastAudio = evidence;
+      evidence.timer = window.setInterval(() => {
+        if (media.paused || media.currentTime < 1 || media.currentTime > 8 || media.readyState < 2) return;
+        const values = new Float32Array(analyser.fftSize); analyser.getFloatTimeDomainData(values);
+        evidence.samples++;
+        evidence.consecutiveQuiet = Math.max(...values.map(Math.abs)) < .005 ? evidence.consecutiveQuiet + 1 : 0;
+        evidence.maxQuiet = Math.max(evidence.maxQuiet, evidence.consecutiveQuiet);
+      }, 40);
+      await media.play();
+    });
+    await expect.poll(() => page.evaluate(() => { const a = (window as unknown as { fastAnalyser: AnalyserNode }).fastAnalyser; const data = new Float32Array(a.fftSize); a.getFloatTimeDomainData(data); return Math.max(...data.map(Math.abs)); })).toBeGreaterThan(.005);
+    // Short sections must sustain playback across several conversion boundaries.
+    await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime), { timeout: 20000 }).toBeGreaterThan(8);
+    expect(await video.evaluate(element => (element as HTMLVideoElement).getVideoPlaybackQuality().totalVideoFrames)).toBeGreaterThan(150);
+    const audioContinuity = await page.evaluate(() => {
+      const evidence = (window as unknown as { fastAudio: { maxQuiet: number; samples: number; timer: number } }).fastAudio;
+      clearInterval(evidence.timer); return { samples: evidence.samples, max_quiet_samples: evidence.maxQuiet };
+    });
+    expect(audioContinuity.samples).toBeGreaterThan(50);
+    expect(audioContinuity.max_quiet_samples).toBeLessThanOrEqual(2);
+    await video.evaluate(element => (element as HTMLVideoElement).pause());
+    const seekStarted = performance.now();
+    await video.evaluate(element => { (element as HTMLVideoElement).currentTime = 240; });
+    await expect.poll(() => video.evaluate(element => { const v = element as HTMLVideoElement; return { seeking: v.seeking, ready: v.readyState >= 2, position: v.currentTime }; })).toMatchObject({ seeking: false, ready: true, position: expect.closeTo(240, 0) });
+    const seekMs = performance.now() - seekStarted;
+    expect(segments).toContain(120);
+    expect(segments.filter(number => number > 10 && number < 118)).toEqual([]);
+    // Repeated scrubbing must return to the latest target without closing the stream.
+    const rapidStarted = performance.now();
+    await video.evaluate(async element => {
+      const media = element as HTMLVideoElement;
+      media.currentTime = 180; await new Promise(resolve => setTimeout(resolve, 100));
+      media.currentTime = 60; await new Promise(resolve => setTimeout(resolve, 100));
+      media.currentTime = 240;
+    });
+    await expect.poll(() => video.evaluate(element => { const v = element as HTMLVideoElement; return !v.seeking && v.readyState >= 2 && Math.abs(v.currentTime - 240) < 1; })).toBe(true);
+    const rapidMs = performance.now() - rapidStarted;
+    await video.evaluate(element => (element as HTMLVideoElement).play());
+    await expect.poll(() => page.evaluate(() => { const a = (window as unknown as { fastAnalyser: AnalyserNode }).fastAnalyser; const data = new Float32Array(a.fftSize); a.getFloatTimeDomainData(data); return Math.max(...data.map(Math.abs)); })).toBeGreaterThan(.005);
+    await expect(page.getByRole("button", { name: "Back 10 seconds", exact: true })).toBeEnabled();
+    await video.evaluate(element => (element as HTMLVideoElement).pause());
+    await page.getByRole("button", { name: "Save & close player", exact: true }).click(); await expect(video).toHaveCount(0);
+    const progress = await (await fetch(`${connection.base_url}/api/v1/progress`, { headers })).json();
+    expect(progress.items).toHaveLength(1); expect(progress.items[0].file_path).toBe(file);
+    expect(progress.items[0].position_ms).toBeGreaterThanOrEqual(239000);
+    const savedPosition = progress.items[0].position_ms / 1000;
+    const reopened = performance.now();
+    await page.getByRole("button", { name: "Play here", exact: true }).click();
+    await expect.poll(() => video.evaluate(element => { const v = element as HTMLVideoElement; return { seeking: v.seeking, ready: v.readyState >= 2, position: v.currentTime }; })).toMatchObject({ seeking: false, ready: true, position: expect.closeTo(savedPosition, 0) });
+    const resumeMs = performance.now() - reopened;
+    expect(wholeFilePreparation).toBe(0);
+    writeFileSync(resolve(repo, "runtime/evidence/fast-playback.json"), JSON.stringify({ source_duration_s: 300, source_bytes: originalSize, first_frame_ms: initialMs, far_seek_ms: seekMs, rapid_seek_ms: rapidMs, resume_ms: resumeMs, requested_segments: segments, whole_file_preparations: wholeFilePreparation, decoded_nonzero_audio: true, sustained_playback_seconds: 8, audio_continuity: audioContinuity, original_bookmark_identity: true }, null, 2));
+    await page.getByRole("button", { name: "Save & close player", exact: true }).click(); await expect(video).toHaveCount(0);
+  } finally {
+    if (backend) await stop(backend.child);
+    if (!resolve(root).startsWith(resolve(tmpdir()) + sep) || !root.includes("mediamark-fast-playback-")) throw new Error("Unsafe test cleanup");
+    rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  }
+});
+
 test("imported local media decodes in the app and persists pause/seek across reopening", async ({ page }) => {
   const playbackErrors: string[] = [];
   page.on("response", async response => {
@@ -124,7 +223,11 @@ test("imported local media decodes in the app and persists pause/seek across reo
     await page.getByRole("button", { name: "Open My generated movie", exact: true }).click();
     await page.getByRole("button", { name: "Play here", exact: true }).click();
     const video = page.locator("video");
+    await expect(page.getByRole("region", { name: "Player: My generated movie", exact: true })).toBeFocused();
     await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).readyState)).toBeGreaterThanOrEqual(1);
+    const audit = await contrastAudit(page);
+    expect(audit.failures).toEqual([]);
+    writeFileSync(resolve(repo, "runtime/evidence/a11y-player-contrast.json"), JSON.stringify(audit, null, 2));
     await expect(page.getByRole("slider", { name: "Player volume" })).toHaveCount(0);
     await video.evaluate(async element => {
       const media = element as HTMLVideoElement;
@@ -178,6 +281,7 @@ test("imported local media decodes in the app and persists pause/seek across reo
     await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(20);
     await page.getByRole("button", { name: "Save & close player", exact: true }).click();
     await expect(video).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Your library." })).toBeFocused();
     const saved = (await progress())[0].position_ms;
     await page.getByRole("button", { name: "Play here", exact: true }).click();
     await expect.poll(() => page.locator("video").evaluate(element => (element as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(saved / 1000 - 1);
@@ -306,6 +410,13 @@ test("show cards open season details and next episode saves before crossing epis
     await page.getByRole("button", { name: "Forward 10 seconds" }).click();
     await expect.poll(() => video.evaluate(element => (element as HTMLVideoElement).currentTime)).toBeGreaterThanOrEqual(10);
     await expect(page.getByRole("button", { name: "Previous episode", exact: false })).toBeDisabled();
+    const player = page.getByRole("region", { name: "Player: Aurora — S01E01", exact: true });
+    await expect(player.getByRole("button", { name: "Next episode", exact: false })).toHaveAccessibleDescription("Aurora — S01E10");
+    for (const width of [998, 320]) {
+      await page.setViewportSize({ width, height: 820 });
+      expect(await player.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+      await player.screenshot({ path: resolve(repo, `runtime/evidence/player-layout-${width}.png`) });
+    }
     await page.getByRole("button", { name: "Next episode", exact: false }).click();
     await expect(page.getByRole("region", { name: "Player: Aurora — S01E10", exact: true })).toBeVisible();
     const rows = (await (await fetch(`${connection.base_url}/api/v1/progress`, { headers })).json()).items;
@@ -336,13 +447,15 @@ test("folder review cleans names and persists multiple seasons in numeric order"
     await page.goto("/");
     await page.getByRole("button", { name: "Library", exact: true }).click();
     await page.getByRole("button", { name: "Add folder", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Review selected files", exact: true })).toBeFocused();
     await expect(page.getByLabel("Title 1", { exact: true })).toHaveValue("Neon Genesis Evangelion — S01E02");
     await expect(page.getByLabel("Show 1", { exact: true })).toHaveValue("Neon Genesis Evangelion");
     await expect(page.getByLabel("Episode 2", { exact: true })).toHaveValue("10");
     await expect(page.getByLabel("Season 3", { exact: true })).toHaveValue("2");
     await page.screenshot({ path: resolve(repo, "runtime/evidence/folder-review.png"), fullPage: true });
     await page.getByRole("button", { name: "Add selected files", exact: true }).click();
-    await expect(page.getByText("Files added locally. Existing manual matches were kept.")).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "3 files added locally." })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Add folder", exact: true })).toBeFocused();
     await expect(page.getByRole("button", { name: "Open Neon Genesis Evangelion", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Open Neon Genesis Evangelion", exact: true }).click();
     await expect(page.locator(".episode-list h4")).toHaveText([
@@ -403,6 +516,8 @@ test("synthetic playback survives service restart and is displayed through real 
     await page.getByText("Manage catalog and source matches", { exact: true }).click();
     await page.getByLabel("Title name", { exact: true }).fill("Synthetic series");
     await page.getByRole("button", { name: "Add title", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Saved locally." })).toBeVisible();
+    await expect(page.getByText("Manage catalog and source matches", { exact: true })).toBeFocused();
     await expect(page.getByRole("button", { name: "Edit Synthetic series" })).toBeVisible();
     await page.getByLabel("Playable name", { exact: true }).fill("Synthetic episode 1");
     await page.getByRole("combobox", { name: "Playable type", exact: true }).selectOption("episode");
@@ -413,6 +528,8 @@ test("synthetic playback survives service restart and is displayed through real 
     await expect(page.getByRole("button", { name: "Edit Synthetic episode 1" })).toBeVisible();
     await page.getByRole("combobox", { name: "Match Unmatched media to", exact: true }).selectOption({ label: "Synthetic episode 1" });
     await page.getByRole("button", { name: "Confirm match", exact: true }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Source match saved locally." })).toBeVisible();
+    await expect(page.getByText("Manage catalog and source matches", { exact: true })).toBeFocused();
     await expect(page.getByRole("combobox", { name: "Match Synthetic episode 1 to", exact: true })).toBeVisible();
     await page.evaluate(() => window.scrollTo(0, 0));
     await page.screenshot({ path: resolve(repo, "runtime/evidence/frontend-library.png"), fullPage: true });

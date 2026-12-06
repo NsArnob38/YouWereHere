@@ -19,6 +19,7 @@ from test_audio_converter_vlc import synthetic_source
 from mediamark.connectors.simulation import simulate
 from mediamark.local_media.compatibility import MARKER
 from mediamark.local_media.formats import mp4_metadata
+from mediamark.local_media.segments import valid_transport
 
 ROOT = Path(__file__).resolve().parents[3]
 INSTALLER = ROOT / "dist/MediaMark-Setup.exe"
@@ -67,6 +68,16 @@ def test_single_installer_payload_relocates_and_reads_isolated_history(tmp_path)
     assert not list(extracted.rglob("*.sqlite3"))
     assert not list(extracted.rglob("vlc-automatic.json"))
     assert not list(extracted.rglob("ffmpeg*.exe"))  # Fixture generator is dev-only.
+    assert (extracted / "licenses/hls.js-LICENSE.txt").is_file()
+    assert (extracted / "licenses/Apache-2.0.txt").is_file()
+    bundled_vlc = extracted / "libvlc"
+    staged_vlc = ROOT / "apps/desktop/src-tauri/binaries/libvlc"
+    for name in ("libvlc.dll", "libvlccore.dll", "COPYING.txt"):
+        assert (bundled_vlc / name).read_bytes() == (staged_vlc / name).read_bytes()
+    assert list((bundled_vlc / "plugins/codec").glob("*.dll"))
+    assert list((bundled_vlc / "plugins/video_output").glob("*.dll"))
+    assert list((bundled_vlc / "plugins/audio_output").glob("*.dll"))
+    assert not (bundled_vlc / "vlc.exe").exists()
     data = tmp_path / "isolated-data"
     simulate(data)
     # Existing Windows installations have the exact old CRLF ownership marker.
@@ -204,6 +215,16 @@ def test_single_installer_payload_relocates_and_reads_isolated_history(tmp_path)
             )
             assert converted_file != generated
             assert {b"avc1", b"mp4a"} <= mp4_metadata(converted_file)[0]
+            plan = client.post(f"/api/v1/local-media/{codec_asset}/stream").json()
+            assert plan["streaming"]
+            prefix = f"/api/v1/local-media/{codec_asset}/stream/{plan['stream_id']}"
+            assert "#EXT-X-ENDLIST" in client.get(prefix + "/index.m3u8").text
+            response = client.get(prefix + "/segment/0.ts")
+            assert response.status_code == 200
+            segment = tmp_path / "verified-generated-segment.ts"
+            segment.write_bytes(response.content)
+            assert valid_transport(segment)
+            assert client.post(prefix + "/close").status_code == 200
         process.stdin.close()
         assert process.wait(timeout=6) == 0
         assert not converted_file.exists()

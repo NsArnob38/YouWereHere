@@ -46,6 +46,7 @@ it("clears the password on a failed submission and offers useful retry guidance"
   fireEvent.click(screen.getByRole("button", { name: "Connect VLC" }));
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not start");
   expect(screen.getByLabelText("VLC HTTP password")).toHaveValue("");
+  expect(screen.getByLabelText("VLC HTTP password")).toHaveFocus();
   expect(screen.queryByText(/private-secret/)).not.toBeInTheDocument();
 });
 
@@ -87,6 +88,7 @@ it("enables a saved connection without asking for its password and can forget it
   await waitFor(() => expect(screen.getByRole("button", { name: "Forget saved connection" })).not.toBeDisabled());
   fireEvent.click(screen.getByRole("button", { name: "Forget saved connection" }));
   await waitFor(() => expect(forgetAutomaticVlc).toHaveBeenCalledWith(connection));
+  expect(await screen.findByText("Saved VLC connection forgotten.")).toHaveAttribute("role", "status");
 });
 
 it("pauses remembered tracking while waiting for a closed player", async () => {
@@ -95,4 +97,40 @@ it("pauses remembered tracking while waiting for a closed player", async () => {
   expect(await screen.findByText(/Waiting for VLC/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Pause automatic tracking" }));
   await waitFor(() => expect(disableVlc).toHaveBeenCalledWith(connection));
+  expect(await screen.findByText("Automatic tracking paused.")).toHaveAttribute("role", "status");
+  expect(screen.getByRole("heading", { name: "VLC" })).toHaveFocus();
+});
+
+it("announces acknowledged setup without stealing focus from a later choice", async () => {
+  vi.mocked(getVlcStatus).mockResolvedValue({ ...disabled, automatic_enabled: false, credential_saved: false });
+  let complete!: () => void;
+  vi.mocked(setupAutomaticVlc).mockImplementation(() => new Promise(resolve => { complete = resolve; }));
+  render(<><button>Outside connections</button><Connections connection={connection} /></>);
+  const password = await screen.findByLabelText("VLC HTTP password");
+  fireEvent.change(password, { target: { value: "synthetic-only" } });
+  const submit = screen.getByRole("button", { name: "Set up automatic tracking" });
+  submit.focus();
+  fireEvent.click(submit);
+  const outside = screen.getByRole("button", { name: "Outside connections" });
+  outside.focus();
+  await act(async () => complete());
+  expect(screen.getByRole("status")).toHaveTextContent("Automatic tracking set up.");
+  expect(outside).toHaveFocus();
+});
+
+it.each([
+  { label: "Pause automatic tracking", command: disableVlc, error: "Disconnect did not finish." },
+  { label: "Forget saved connection", command: forgetAutomaticVlc, error: "Could not remove the saved credential." },
+])("keeps $label available for retry after a failed command", async ({ label, command, error }) => {
+  vi.mocked(getVlcStatus).mockResolvedValue({ ...disabled, enabled: true, state: "connected",
+    automatic_enabled: true, credential_saved: true });
+  vi.mocked(command).mockRejectedValueOnce(new Error("private detail"));
+  render(<Connections connection={connection} />);
+  const retry = await screen.findByRole("button", { name: label });
+  retry.focus();
+  fireEvent.click(retry);
+  expect(await screen.findByRole("alert")).toHaveTextContent(error);
+  expect(retry).toBeEnabled();
+  expect(retry).toHaveFocus();
+  expect(screen.getByRole("status")).toBeEmptyDOMElement();
 });

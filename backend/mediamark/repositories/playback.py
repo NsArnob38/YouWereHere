@@ -2,6 +2,7 @@
 
 import json
 import re
+from functools import wraps
 from uuid import UUID, uuid5
 
 from sqlalchemy import delete, func, select, update
@@ -20,7 +21,18 @@ from mediamark.db.models import (
 )
 from mediamark.domain.playback import PlaybackError, PlaybackEvent, SessionProjection, StoredEvent
 from mediamark.ingestion.ports import ResumeTarget
+from mediamark.projection.incremental import FullReplayRequired, ReductionState
 from mediamark.projection.reducer import POLICY_NAME, POLICY_VERSION, reduce_session
+
+
+def managed_write(method):
+    @wraps(method)
+    def call(self, *args, **kwargs):
+        self._check(True)
+        with self.cache.managed():
+            return method(self, *args, **kwargs)
+
+    return call
 
 
 class SqlAlchemyPlaybackRepository:
@@ -50,9 +62,11 @@ class SqlAlchemyPlaybackRepository:
             header.device_id, asset.provider, asset.source_key, asset.file_path, header.position_ms
         )
 
-    def __init__(self, session, guard):
+    def __init__(self, session, guard, cache):
         self.session = session
         self.guard = guard
+        self.cache = cache
+        self._prior = {}
 
     def _check(self, write=False):
         self.guard._assert_owner()
@@ -61,6 +75,7 @@ class SqlAlchemyPlaybackRepository:
 
             raise StorageError("uow_already_committed")
 
+    @managed_write
     def local_connector(self, source: str, endpoint: str, device_id: str) -> tuple[str, str]:
         self._check(True)
         # This milestone supports one local device for this source. Reuse its
@@ -87,6 +102,7 @@ class SqlAlchemyPlaybackRepository:
         self.provision(device_id, connector_id, source)
         return device_id, connector_id
 
+    @managed_write
     def disable_connector(self, connector: str):
         self._check(True)
         row = self.session.get(ConnectorInstancesRow, connector)
@@ -94,6 +110,7 @@ class SqlAlchemyPlaybackRepository:
             row.enabled = 0
             self.session.flush()
 
+    @managed_write
     def disable_source(self, source: str):
         self._check(True)
         self.session.execute(
@@ -102,6 +119,7 @@ class SqlAlchemyPlaybackRepository:
             .values(enabled=0)
         )
 
+    @managed_write
     def provision(self, device: str, connector: str, source: str):
         self._check(True)
         current = self.session.get(ConnectorInstancesRow, connector)
@@ -142,6 +160,7 @@ class SqlAlchemyPlaybackRepository:
         )
         return self._stored(row) if row else None
 
+    @managed_write
     def bind(self, event: PlaybackEvent, now: str, asset_id: str, playable_id: str):
         self._check(True)
         asset = self.session.scalar(
@@ -209,6 +228,7 @@ class SqlAlchemyPlaybackRepository:
         )
         self.session.flush()
 
+    @managed_write
     def label_source(self, session: str, label: str | None, path: str | None = None):
         self._check(True)
         header = self.session.get(PlaybackSessionsRow, session)
@@ -257,8 +277,81 @@ class SqlAlchemyPlaybackRepository:
         row = self.session.get(SessionRecoveriesRow, session)
         return (row.through_sequence, row.recovered_at) if row else None
 
+    def event_neighbors(self, session: str, sequence: int) -> list[StoredEvent]:
+        self._check()
+        base = select(PlaybackEventsRow).where(PlaybackEventsRow.session_id == session)
+        rows = []
+        for condition, ordering in [
+            (PlaybackEventsRow.sequence <= sequence, PlaybackEventsRow.sequence.desc()),
+            (PlaybackEventsRow.sequence > sequence, PlaybackEventsRow.sequence.asc()),
+        ]:
+            row = self.session.scalar(base.where(condition).order_by(ordering).limit(1))
+            if row is not None:
+                rows.append(self._stored(row))
+        return rows
+
+    def checkpoint(self, session: str) -> ReductionState:
+        self._check()
+        recovery = self.recovery(session)
+        value = self.cache.get(session)
+        header = self.session.get(PlaybackSessionsRow, session)
+        asset = self.session.get(SourceAssetsRow, header.source_asset_id) if header else None
+        binding_matches = True
+        if value is not None and value.previous is not None:
+            previous = value.previous.event
+            binding_matches = bool(
+                header
+                and asset
+                and (
+                    previous.session_id,
+                    previous.device_id,
+                    previous.connector_instance_id,
+                    previous.source,
+                    previous.source_item_key,
+                    previous.schema_version,
+                )
+                == (
+                    header.id,
+                    header.device_id,
+                    header.connector_instance_id,
+                    asset.provider,
+                    asset.source_key,
+                    1,
+                )
+            )
+        if (
+            value is None
+            or not binding_matches
+            or value.recovery != recovery
+            or value.policy != (POLICY_VERSION, POLICY_NAME)
+            or (value.previous is not None and value.previous.event.session_id != session)
+        ):
+            value = ReductionState.load(self.events(session), recovery)
+            self.cache.put(session, value)
+        return value
+
+    def project_session(self, session: str, stored: StoredEvent, reducer) -> SessionProjection:
+        self._check()
+        # Custom reducers and fault injection must never be bypassed by a hit.
+        if reducer is not reduce_session:
+            self._prior.pop(session, None)
+            return reducer(self.events(session))
+        prior, generation = self._prior.pop(session, (None, -1))
+        if prior is not None and generation == self.cache.generation:
+            try:
+                state = prior.append(stored)
+            except FullReplayRequired:
+                state = ReductionState.load(self.events(session), self.recovery(session))
+        else:
+            state = ReductionState.load(self.events(session), self.recovery(session))
+        self.cache.put(session, state)
+        return state.projection
+
+    @managed_write
     def append(self, event: PlaybackEvent, payload: str, digest: str, now: str) -> StoredEvent:
         self._check(True)
+        self._prior[event.session_id] = (self.cache.get(event.session_id), self.cache.generation)
+        self.cache.invalidate(event.session_id)
         if (
             self.session.scalar(
                 select(func.count())
@@ -286,8 +379,12 @@ class SqlAlchemyPlaybackRepository:
         self.session.flush()
         return self._stored(row)
 
+    @managed_write
     def save_projection(self, session: str, projection: SessionProjection, now: str):
         self._check(True)
+        cached = self.cache.get(session)
+        if cached is not None and cached.projection != projection:
+            self.cache.invalidate(session)
         row = self.session.get(PlaybackSessionsRow, session)
         for name in (
             "state",
@@ -313,6 +410,7 @@ class SqlAlchemyPlaybackRepository:
         )
         self.session.flush()
 
+    @managed_write
     def rebuild_progress(self, session: str, projection: SessionProjection | None = None):
         self._check(True)
         header = self.session.get(PlaybackSessionsRow, session)
@@ -321,6 +419,7 @@ class SqlAlchemyPlaybackRepository:
             asset.playable_id, header.device_id, (session, projection) if projection else None
         )
 
+    @managed_write
     def rebuild_playable(
         self, playable: str, device: str, current: tuple[str, SessionProjection] | None = None
     ):
@@ -342,7 +441,7 @@ class SqlAlchemyPlaybackRepository:
             projection = (
                 current[1]
                 if current is not None and current[0] == selected.id
-                else reduce_session(self.events(selected.id), self.recovery(selected.id))
+                else self.checkpoint(selected.id).projection
             )
             self.session.merge(
                 MediaProgressRow(
@@ -358,6 +457,7 @@ class SqlAlchemyPlaybackRepository:
             )
         self.session.flush()
 
+    @managed_write
     def recover_open(self, now: str, connector: str | None = None):
         self._check(True)
         query = select(PlaybackSessionsRow).where(
@@ -367,6 +467,7 @@ class SqlAlchemyPlaybackRepository:
             query = query.where(PlaybackSessionsRow.connector_instance_id == connector)
         rows = self.session.scalars(query).all()
         for row in rows:
+            self.cache.invalidate(row.id)
             events = self.events(row.id)
             if not events:
                 continue
@@ -383,8 +484,10 @@ class SqlAlchemyPlaybackRepository:
             self.save_projection(row.id, reduce_session(events, (sequence, now)), now)
             self.rebuild_progress(row.id)
 
+    @managed_write
     def replay_all(self, now: str):
         self._check(True)
+        self.cache.clear()
         identities = list(self.session.scalars(select(PlaybackSessionsRow.id)))
         for identity in identities:
             self.save_projection(
@@ -428,9 +531,7 @@ class SqlAlchemyPlaybackRepository:
                     "started_at": row.started_at,
                     "ended_at": row.ended_at,
                     "first_ingest_ordinal": row.first_ingest_ordinal,
-                    "diagnostics": list(
-                        reduce_session(self.events(row.id), self.recovery(row.id)).diagnostics
-                    ),
+                    "diagnostics": list(self.checkpoint(row.id).projection.diagnostics),
                 }
                 for row, playable, asset in rows[:limit]
             ]

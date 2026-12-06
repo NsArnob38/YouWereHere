@@ -1,0 +1,62 @@
+{
+  "environment": {
+    "platform": "Windows-11-10.0.26200-SP0",
+    "machine": "AMD64",
+    "python": "3.14.2",
+    "sqlite": "3.50.4"
+  },
+  "seeded_events": 100000,
+  "cache_capacity": 128,
+  "retained_cache_entries": 10,
+  "cold_read_ms": {
+    "sessions_page_ms": 1453.066,
+    "progress_page_ms": 7.106
+  },
+  "concurrent": {
+    "write": {
+      "samples": 30,
+      "p50_ms": 9.955,
+      "p95_ms": 15.278,
+      "max_ms": 16.105
+    },
+    "sessions_page": {
+      "samples": 30,
+      "p50_ms": 12.072,
+      "p95_ms": 16.579,
+      "max_ms": 18.194
+    },
+    "requested_rate_each_hz": 5,
+    "mode": "short concurrent writer and reader"
+  },
+  "forced_replay_equal": true,
+  "events_per_session": 10000,
+  "requested_write_hz": 5,
+  "achieved_write_hz": 4.99,
+  "load_mode": "separate sequential write and read phases",
+  "warmups": 5,
+  "page_size": 50,
+  "measurements": {
+    "write": {
+      "samples": 30,
+      "p50_ms": 11.769,
+      "p95_ms": 16.194,
+      "max_ms": 22.827
+    },
+    "sessions_page": {
+      "samples": 30,
+      "p50_ms": 5.02,
+      "p95_ms": 5.695,
+      "max_ms": 6.961
+    },
+    "progress_page": {
+      "samples": 30,
+      "p50_ms": 3.257,
+      "p95_ms": 3.63,
+      "max_ms": 3.709
+    }
+  },
+  "targets": {
+    "write_p95_le_100ms": true,
+    "pages_p95_le_250ms": true
+  }
+}

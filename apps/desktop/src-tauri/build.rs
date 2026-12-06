@@ -7,6 +7,9 @@ fn main() {
             "select_media_files",
             "select_media_folder",
             "prepare_media_file",
+            "native_player_available",
+            "native_pointer_activity",
+            "native_player",
         ]),
     ))
     .expect("MediaMark capability generation failed");

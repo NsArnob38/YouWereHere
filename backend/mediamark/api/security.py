@@ -192,7 +192,10 @@ class SecurityMiddleware:
             if (
                 scope["path"] == "/api/v1/local-media/import"
                 or re.fullmatch(
-                    r"/api/v1/local-media/[0-9a-f-]{36}/(play|vlc|prepare)", scope["path"]
+                    r"/api/v1/local-media/[0-9a-f-]{36}/(play|vlc|prepare|stream)", scope["path"]
+                )
+                or re.fullmatch(
+                    r"/api/v1/local-media/[0-9a-f-]{36}/stream/[0-9a-f-]{36}/close", scope["path"]
                 )
                 or re.fullmatch(
                     r"/api/v1/local-playback/[0-9a-f-]{36}/(observations|close)", scope["path"]

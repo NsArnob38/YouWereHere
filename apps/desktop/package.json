@@ -1,7 +1,7 @@
 {
   "name": "mediamark-desktop",
   "private": true,
-  "version": "0.3.3",
+  "version": "0.4.3",
   "type": "module",
   "packageManager": "npm@10.9.7",
   "engines": {
@@ -25,7 +25,11 @@
   "dependencies": {
     "@tauri-apps/api": "2.12.4",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "hls.js": "1.7.4"
+  },
+  "overrides": {
+    "@jridgewell/trace-mapping": "0.3.31"
   },
   "devDependencies": {
     "@playwright/test": "1.64.1",

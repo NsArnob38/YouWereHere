@@ -3,14 +3,30 @@ import { StrictMode } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LocalPlayer } from "./LocalPlayer";
 import { closeLocal, episodeNeighbors, PlayerPublisher, mediaUrl, prepareLocal, startLocal, type PlayerSession } from "./localMedia";
+import { openLocalStream, type LocalStream } from "./localStream";
+
+vi.mock("./localStream", () => ({ openLocalStream: vi.fn() }));
 
 vi.mock("./localMedia", () => ({
   episodeNeighbors: vi.fn().mockResolvedValue({ previous: null, next: null }), PlayerPublisher: vi.fn(), mediaUrl: vi.fn(), prepareLocal: vi.fn().mockResolvedValue(false), startLocal: vi.fn(), closeLocal: vi.fn(), localInVlc: vi.fn(),
 }));
 afterEach(() => { vi.useRealTimers(); vi.resetAllMocks(); });
 beforeEach(() => {
+  vi.mocked(openLocalStream).mockResolvedValue(null);
   vi.mocked(episodeNeighbors).mockResolvedValue({ previous: null, next: null });
   vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => {});
+});
+
+it("settles a late stream allocation and cancels it before acknowledging player close", async () => {
+  const allocated = deferred<LocalStream | null>(), close = vi.fn().mockResolvedValue(undefined), attach = vi.fn();
+  const fixture = playerFixture();
+  vi.mocked(openLocalStream).mockReturnValue(allocated.promise);
+  await act(async () => {});
+  await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save & close player" })); });
+  expect(fixture.done).not.toHaveBeenCalled();
+  await act(async () => { allocated.resolve({ close, attach } as unknown as LocalStream); });
+  expect(close).toHaveBeenCalledTimes(1); expect(attach).not.toHaveBeenCalled();
+  expect(startLocal).not.toHaveBeenCalled(); expect(fixture.done).toHaveBeenCalledTimes(1);
 });
 
 function deferred<T>() {
@@ -34,6 +50,7 @@ function playerFixture(position = 0) {
 it("cancels preparation before closing, without starting an actor when preparation resolves late", async () => {
   const prepared = deferred<boolean>();
   const fixture = playerFixture();
+  expect(screen.getByRole("region", { name: "Player: Synthetic" })).toHaveFocus();
   vi.mocked(prepareLocal).mockReturnValue(prepared.promise);
   await act(async () => {});
   await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Save & close player" })); });

@@ -141,6 +141,21 @@ pub fn selected_path(
     connection: &crate::supervisor::ApiConnection,
     asset: &str,
 ) -> Result<PathBuf, &'static str> {
+    resolve_path(connection, asset, "file")
+}
+
+pub fn original_path(
+    connection: &crate::supervisor::ApiConnection,
+    asset: &str,
+) -> Result<PathBuf, &'static str> {
+    resolve_path(connection, asset, "original")
+}
+
+fn resolve_path(
+    connection: &crate::supervisor::ApiConnection,
+    asset: &str,
+    endpoint: &'static str,
+) -> Result<PathBuf, &'static str> {
     if asset.len() != 36 || !asset.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
         return Err("Invalid media identity");
     }
@@ -158,7 +173,7 @@ pub fn selected_path(
         .into();
     let value: MediaFile = agent
         .get(format!(
-            "http://127.0.0.1:{port}/api/v1/local-media/{asset}/file"
+            "http://127.0.0.1:{port}/api/v1/local-media/{asset}/{endpoint}"
         ))
         .header("Authorization", format!("Bearer {}", connection.token))
         .call()

@@ -1,0 +1,204 @@
+{
+  "environment": {
+    "platform": "Windows-11-10.0.26200-SP0",
+    "python": "3.14.2",
+    "sqlite": "3.50.4"
+  },
+  "mode": "bounded concurrent service soak and deterministic owned-process termination",
+  "profiles": [
+    {
+      "seeded_events": 100000,
+      "events_per_session": 200,
+      "requested_seconds": 120.0,
+      "elapsed_seconds": 120.276,
+      "page_size": 50,
+      "cold_read_ms": {
+        "sessions_page_ms": 206.079,
+        "progress_page_ms": 7.293
+      },
+      "workers": {
+        "write": {
+          "samples": 586,
+          "p50_ms": 16.443,
+          "p95_ms": 25.462,
+          "max_ms": 245.123,
+          "warmups": 5,
+          "total_operations": 591,
+          "requested_hz": 5,
+          "achieved_hz": 4.917,
+          "operation_deadline_misses": 1,
+          "first_to_last_start_seconds": 119.994
+        },
+        "sessions_page": {
+          "samples": 587,
+          "p50_ms": 14.636,
+          "p95_ms": 19.713,
+          "max_ms": 137.912,
+          "warmups": 5,
+          "total_operations": 592,
+          "requested_hz": 5,
+          "achieved_hz": 4.928,
+          "operation_deadline_misses": 0,
+          "first_to_last_start_seconds": 119.934
+        },
+        "progress_page": {
+          "samples": 586,
+          "p50_ms": 4.986,
+          "p95_ms": 15.126,
+          "max_ms": 80.205,
+          "warmups": 5,
+          "total_operations": 591,
+          "requested_hz": 5,
+          "achieved_hz": 4.923,
+          "operation_deadline_misses": 0,
+          "first_to_last_start_seconds": 119.853
+        },
+        "retry_attempt": {
+          "samples": 119,
+          "p50_ms": 3.46,
+          "p95_ms": 16.924,
+          "max_ms": 23.544,
+          "warmups": 0,
+          "total_operations": 119,
+          "requested_hz": 1,
+          "achieved_hz": 0.989,
+          "operation_deadline_misses": 0,
+          "first_to_last_start_seconds": 119.26
+        }
+      },
+      "duplicate_retries": 118,
+      "final_events": 100591,
+      "full_replay_all_pages_equal": true,
+      "immutable_evidence_unchanged": true,
+      "integrity_and_foreign_keys_ok": true,
+      "targets": {
+        "write_p95_le_100ms": true,
+        "pages_p95_le_250ms": true
+      }
+    },
+    {
+      "seeded_events": 100000,
+      "events_per_session": 10000,
+      "requested_seconds": 120.0,
+      "elapsed_seconds": 120.331,
+      "page_size": 50,
+      "cold_read_ms": {
+        "sessions_page_ms": 1493.668,
+        "progress_page_ms": 4.376
+      },
+      "workers": {
+        "write": {
+          "samples": 586,
+          "p50_ms": 17.102,
+          "p95_ms": 25.139,
+          "max_ms": 139.377,
+          "warmups": 5,
+          "total_operations": 591,
+          "requested_hz": 5,
+          "achieved_hz": 4.92,
+          "operation_deadline_misses": 0,
+          "first_to_last_start_seconds": 119.908
+        },
+        "sessions_page": {
+          "samples": 586,
+          "p50_ms": 5.323,
+          "p95_ms": 10.295,
+          "max_ms": 53.795,
+          "warmups": 5,
+          "total_operations": 591,
+          "requested_hz": 5,
+          "achieved_hz": 4.918,
+          "operation_deadline_misses": 0,
+          "first_to_last_start_seconds": 119.973
+        },
+        "progress_page": {
+          "samples": 586,
+          "p50_ms": 3.631,
+          "p95_ms": 12.128,
+          "max_ms": 64.34,
+          "warmups": 5,
+          "total_operations": 591,
+          "requested_hz": 5,
+          "achieved_hz": 4.92,
+          "operation_deadline_misses": 0,
+          "first_to_last_start_seconds": 119.924
+        },
+        "retry_attempt": {
+          "samples": 119,
+          "p50_ms": 3.438,
+          "p95_ms": 18.629,
+          "max_ms": 38.598,
+          "warmups": 0,
+          "total_operations": 119,
+          "requested_hz": 1,
+          "achieved_hz": 0.989,
+          "operation_deadline_misses": 0,
+          "first_to_last_start_seconds": 119.327
+        }
+      },
+      "duplicate_retries": 118,
+      "final_events": 100591,
+      "full_replay_all_pages_equal": true,
+      "immutable_evidence_unchanged": true,
+      "integrity_and_foreign_keys_ok": true,
+      "targets": {
+        "write_p95_le_100ms": true,
+        "pages_p95_le_250ms": true
+      }
+    }
+  ],
+  "crashes": [
+    {
+      "stage": "after_flush",
+      "seeded_events": 10000,
+      "committed_tail_survived": false,
+      "uncommitted_tail_absent": true,
+      "warm_cache_at_termination": true,
+      "lease_released_after_kill": true,
+      "recovery_ms": 310.078,
+      "reopen_ms_including_cleanup_retries": 159.732,
+      "startup_retry_codes": [
+        "storage_in_use"
+      ],
+      "bookmark_and_observed_time_preserved": true,
+      "retry": "session_closed_requires_new_epoch",
+      "full_replay_all_pages_equal": true,
+      "immutable_evidence_unchanged": true
+    },
+    {
+      "stage": "before_commit",
+      "seeded_events": 10000,
+      "committed_tail_survived": false,
+      "uncommitted_tail_absent": true,
+      "warm_cache_at_termination": true,
+      "lease_released_after_kill": true,
+      "recovery_ms": 319.976,
+      "reopen_ms_including_cleanup_retries": 110.825,
+      "startup_retry_codes": [
+        "storage_in_use"
+      ],
+      "bookmark_and_observed_time_preserved": true,
+      "retry": "session_closed_requires_new_epoch",
+      "full_replay_all_pages_equal": true,
+      "immutable_evidence_unchanged": true
+    },
+    {
+      "stage": "after_commit_before_ack",
+      "seeded_events": 10000,
+      "committed_tail_survived": true,
+      "uncommitted_tail_absent": false,
+      "warm_cache_at_termination": true,
+      "lease_released_after_kill": true,
+      "recovery_ms": 300.727,
+      "reopen_ms_including_cleanup_retries": 155.802,
+      "startup_retry_codes": [
+        "storage_in_use"
+      ],
+      "bookmark_and_observed_time_preserved": true,
+      "retry": "duplicate",
+      "full_replay_all_pages_equal": true,
+      "immutable_evidence_unchanged": true
+    }
+  ],
+  "limits": "Not HTTP/native UI, power-loss, hours-long endurance or clean-machine proof"
+}

@@ -16,6 +16,8 @@ Group imported episode references by their existing canonical parent series ID; 
 
 `PlayerTools` owns ten-second seeks, supported speed choices, time remaining, capability-gated picture-in-picture, and keyboard controls scoped to the focused player. Keep native play/pause, fullscreen and the single volume control. Explicit local UTF-8 SRT/VTT selection is bounded to 1 MiB/10,000 cues, sanitized into text-only WebVTT and exposed by a session-only Blob track; revoke it on removal/unmount and reject stale reads. Permit `blob:` only in CSP `media-src`. No folder grant or remote subtitle request is introduced.
 
+The user requested a clearer player layout. Group timing and supplemental controls with the video stage, show actual adjacent episode titles as button descriptions, and move help below the main controls. Keep the native video interaction and use wrapping groups at narrow widths.
+
 Previous/Next chooses the adjacent imported episode in canonical numeric order, including real gaps and season transitions. It is a manual action, never autoplay or inferred completion. Pause, drain pending immutable samples and close the current epoch before selecting the destination. A failed save keeps the current player and requires retry; activation blocks switching until the new epoch is established. Actual rate/seek state goes through the existing publisher, preserving bookmarks shared with VLC and original source identity during audio compatibility playback.
 
 ## Consequences and verification

@@ -1,0 +1,41 @@
+{
+  "scope": "Chromium synthetic/isolated real-API fixtures; solid/alpha ancestor backgrounds only; gradients/artwork/native shadow controls skipped",
+  "audits": [
+    {
+      "page": "Home",
+      "textChecked": 34,
+      "boundaryChecked": 0,
+      "minTextContrast": 5.124,
+      "minBoundaryContrast": null,
+      "skippedGradientsOrArtwork": 37,
+      "failures": []
+    },
+    {
+      "page": "Library",
+      "textChecked": 24,
+      "boundaryChecked": 3,
+      "minTextContrast": 5.124,
+      "minBoundaryContrast": 3.893,
+      "skippedGradientsOrArtwork": 19,
+      "failures": []
+    },
+    {
+      "page": "Connections",
+      "textChecked": 27,
+      "boundaryChecked": 3,
+      "minTextContrast": 5.124,
+      "minBoundaryContrast": 3.893,
+      "skippedGradientsOrArtwork": 16,
+      "failures": []
+    },
+    {
+      "page": "Library with generated-media player",
+      "textChecked": 40,
+      "boundaryChecked": 11,
+      "minTextContrast": 5.124,
+      "minBoundaryContrast": 3.893,
+      "skippedGradientsOrArtwork": 24,
+      "failures": []
+    }
+  ]
+}

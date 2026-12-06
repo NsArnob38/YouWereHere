@@ -134,7 +134,7 @@ export class PlayerPublisher {
   private epoch: number | null = null;
   constructor(private connection: ApiConnection, public session: string, private failed: () => void,
     private clock = () => performance.now(), private newId = () => crypto.randomUUID()) {}
-  capture(video: HTMLVideoElement, kind: PlayerSample["kind"], stopped = false) {
+  capture(video: Pick<HTMLVideoElement, "currentTime" | "duration" | "paused" | "playbackRate">, kind: PlayerSample["kind"], stopped = false) {
     if (!Number.isFinite(video.currentTime) || !Number.isFinite(video.playbackRate) || video.playbackRate <= 0 || video.playbackRate > 16) return;
     if (this.queue.length >= 32 || this.sequence >= 89000) { this.failed(); return; }
     this.epoch ??= this.clock();

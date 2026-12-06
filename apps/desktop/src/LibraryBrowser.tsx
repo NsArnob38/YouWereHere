@@ -1,17 +1,32 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ApiConnection } from "./api";
 import { libraryGroups, groupEpisodes, localInVlc, type GroupPage, type EpisodePage, type LibraryGroup, type LocalItem } from "./localMedia";
 import { MediaArtwork } from "./MediaArtwork";
 import { formatPosition } from "./Dashboard";
 
-export function LibraryBrowser({ connection, revision, onPlay, playerActive }: {
-  connection: ApiConnection; revision: number; onPlay: (item: LocalItem) => void; playerActive: boolean;
+export function LibraryBrowser({ connection, revision, onPlay, playerActive, searchRequest = 0 }: {
+  connection: ApiConnection; revision: number; onPlay: (item: LocalItem) => void; playerActive: boolean; searchRequest?: number;
 }) {
   const [search, setSearch] = useState(""), [kind, setKind] = useState(""), [cursor, setCursor] = useState<string | null>(null);
   const [selected, setSelected] = useState<LibraryGroup | null>(null), [season, setSeason] = useState("");
   const [episodes, setEpisodes] = useState<EpisodePage | null>(null), [groups, setGroups] = useState<GroupPage | null>(null);
   const [loading, setLoading] = useState(true), [error, setError] = useState(false), [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false), [notice, setNotice] = useState("");
+  const searchInput = useRef<HTMLInputElement>(null), detailHeading = useRef<HTMLHeadingElement>(null);
+  const previousSelection = useRef(selected), handledSearch = useRef(0);
+  useLayoutEffect(() => {
+    if (selected !== previousSelection.current) {
+      (selected ? detailHeading.current : searchInput.current)?.focus();
+      previousSelection.current = selected;
+    }
+  }, [selected]);
+  useEffect(() => {
+    if (searchRequest === handledSearch.current) return;
+    handledSearch.current = searchRequest;
+    if (!searchRequest) return;
+    setSelected(null); setSeason(""); setCursor(null);
+    searchInput.current?.focus();
+  }, [searchRequest]);
   useEffect(() => {
     let active = true, pending = false; let controller: AbortController | null = null;
     setLoading(true); setError(false); setEpisodes(null); setGroups(null);
@@ -32,11 +47,11 @@ export function LibraryBrowser({ connection, revision, onPlay, playerActive }: {
   return <section className="library-browser" aria-label="Browse your library">
     {selected ? <>
       <button className="library-back" onClick={() => { setSelected(null); setCursor(null); setSeason(""); }}>← All shows & movies</button>
-      <div className="show-hero"><MediaArtwork seed={selected.id} hero /><div className="show-hero-copy"><p className="eyebrow">YOUR LOCAL {selected.kind === "series" ? "SERIES" : selected.kind.toUpperCase()}</p><h2>{selected.title}</h2><p>{selected.playable_count} {selected.kind === "series" ? "imported episodes" : "playable item"} · Local library</p><p>{selected.kind === "series" ? "Select an episode to continue from its own saved position." : "Play this title from its saved position."}</p></div></div>
+      <div className="show-hero"><MediaArtwork seed={selected.id} hero /><div className="show-hero-copy"><p className="eyebrow">YOUR LOCAL {selected.kind === "series" ? "SERIES" : selected.kind.toUpperCase()}</p><h2 ref={detailHeading} tabIndex={-1}>{selected.title}</h2><p>{selected.playable_count} {selected.kind === "series" ? "imported episodes" : "playable item"} · Local library</p><p>{selected.kind === "series" ? "Select an episode to continue from its own saved position." : "Play this title from its saved position."}</p></div></div>
       <div className="episode-heading"><h3>{selected.kind === "series" ? "Episodes" : "Play this title"}</h3>{selected.kind === "series" && <label>Season<select aria-label="Season" value={season} onChange={event => { setSeason(event.target.value); setCursor(null); }}><option value="">All seasons</option>{episodes?.seasons.map(number => <option key={number} value={number}>{number === 0 ? "Specials" : `Season ${number}`}</option>)}</select></label>}</div>
     </> : <>
       <div className="library-browse-heading"><div><p className="eyebrow">ON YOUR SHELF</p><h2>Shows & movies</h2><p>One place for each title. Open a show to find its seasons and episodes.</p></div></div>
-      <div className="library-filters"><label className="library-search">Find a show or movie<input id="library-search" type="search" maxLength={200} value={search} onChange={event => { setSearch(event.target.value); setCursor(null); }} placeholder="Search your library…" /></label><label>Show<select value={kind} onChange={event => { setKind(event.target.value); setCursor(null); }}><option value="">All titles</option><option value="series">TV & shows</option><option value="movie">Movies</option></select></label></div>
+      <div className="library-filters"><label className="library-search">Find a show or movie<input ref={searchInput} id="library-search" type="search" maxLength={200} value={search} onChange={event => { setSearch(event.target.value); setCursor(null); }} placeholder="Search your library…" /></label><label>Show<select value={kind} onChange={event => { setKind(event.target.value); setCursor(null); }}><option value="">All titles</option><option value="series">TV & shows</option><option value="movie">Movies</option></select></label></div>
     </>}
     {loading && <p role="status">Loading your library…</p>}
     {error && <p role="alert">Could not load this library page. <button onClick={() => setRetry(n => n + 1)}>Retry</button></p>}

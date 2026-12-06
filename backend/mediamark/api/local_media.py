@@ -1,13 +1,43 @@
+import asyncio
+import threading
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import FastAPI, Query, Request
 from starlette.concurrency import run_in_threadpool
+from starlette.responses import Response
 
 from mediamark.domain.playback import PlaybackError
 from mediamark.ingestion.ports import ResumeTarget
 from mediamark.local_media.contracts import ImportFiles, ObservationBody
 from mediamark.local_media.service import LocalMediaService
+
+
+async def requested_fragment(request, operation, *args):
+    """Set a thread-visible stop signal when HLS abandons a segment fetch."""
+    cancelled = threading.Event()
+
+    async def watch():
+        while not cancelled.is_set():
+            if await request.is_disconnected():
+                cancelled.set()
+                return
+            await asyncio.sleep(0.05)
+
+    content, failure = None, None
+    async with asyncio.TaskGroup() as group:
+        watcher = group.create_task(watch())
+        try:
+            content = await run_in_threadpool(operation, *args, cancelled)
+        except Exception as error:
+            failure = error
+        finally:
+            cancelled.set()
+            watcher.cancel()
+    # Keep the existing stable API errors, outside TaskGroup's ExceptionGroup.
+    if failure is not None:
+        raise failure
+    return content
 
 
 def identity(value: str) -> str:
@@ -85,6 +115,13 @@ def register_local_media(app: FastAPI, service: LocalMediaService, connection=No
         value = await run_in_threadpool(service.playback_file, identity(asset))
         return {"file_path": value}
 
+    @app.get("/api/v1/local-media/{asset}/original")
+    async def original(asset: str, request: Request):
+        if request.query_params:
+            raise PlaybackError("invalid_query", 422)
+        item = await run_in_threadpool(service.file, identity(asset))
+        return {"file_path": item["file_path"]}
+
     @app.post("/api/v1/local-media/{asset}/prepare")
     async def prepare(asset: str, request: Request):
         await empty(request)
@@ -100,6 +137,32 @@ def register_local_media(app: FastAPI, service: LocalMediaService, connection=No
     async def play(asset: str, request: Request):
         await empty(request)
         return await run_in_threadpool(service.start, identity(asset))
+
+    @app.post("/api/v1/local-media/{asset}/stream")
+    async def stream(asset: str, request: Request):
+        await empty(request)
+        return await run_in_threadpool(service.stream, identity(asset))
+
+    @app.get("/api/v1/local-media/{asset}/stream/{stream_id}/index.m3u8")
+    async def manifest(asset: str, stream_id: str, request: Request):
+        if request.query_params:
+            raise PlaybackError("invalid_query", 422)
+        content = await run_in_threadpool(service.stream_data, identity(asset), identity(stream_id))
+        return Response(content, media_type="application/vnd.apple.mpegurl")
+
+    @app.get("/api/v1/local-media/{asset}/stream/{stream_id}/segment/{number}.ts")
+    async def fragment(asset: str, stream_id: str, number: int, request: Request):
+        if request.query_params:
+            raise PlaybackError("invalid_query", 422)
+        content = await requested_fragment(
+            request, service.stream_data, identity(asset), identity(stream_id), number
+        )
+        return Response(content, media_type="video/mp2t")
+
+    @app.post("/api/v1/local-media/{asset}/stream/{stream_id}/close")
+    async def close_stream(asset: str, stream_id: str, request: Request):
+        await empty(request)
+        return await run_in_threadpool(service.close_stream, identity(asset), identity(stream_id))
 
     @app.post("/api/v1/local-media/{asset}/vlc")
     async def vlc(asset: str, request: Request):

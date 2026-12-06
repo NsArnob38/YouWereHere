@@ -81,7 +81,7 @@ class IntakeService:
                 raise PlaybackError("session_closed")
             now = self.clock()
             store.bind(event, now, self.new_id(), self.new_id())
-            neighbors = store.events(event.session_id)
+            neighbors = store.event_neighbors(event.session_id, event.sequence)
             for neighbor in neighbors:
                 prior = neighbor.event
                 if prior.sequence == event.sequence:
@@ -99,7 +99,7 @@ class IntakeService:
                 store.label_source(
                     event.session_id, display_label.strip() if display_label else None, source_path
                 )
-            projection = self.reducer(neighbors + [stored])
+            projection = store.project_session(event.session_id, stored, self.reducer)
             store.save_projection(event.session_id, projection, now)
             store.rebuild_progress(event.session_id, projection)
             work.commit()

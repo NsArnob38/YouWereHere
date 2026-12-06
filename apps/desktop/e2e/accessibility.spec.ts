@@ -1,0 +1,121 @@
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { contrastAudit } from "./contrast";
+
+const evidence = resolve(import.meta.dirname, "../../../runtime/evidence");
+const title = "Synthetic show with a very long title " + "Unbroken".repeat(14);
+
+async function fixtures(page: Page) {
+  const connection = { base_url: "http://127.0.0.1:43123", token: "a".repeat(64) };
+  await page.addInitScript(connection => {
+    const target = window as unknown as { isTauri: boolean; __TAURI_INTERNALS__: { invoke: (command: string) => Promise<unknown> } };
+    target.isTauri = true; target.__TAURI_INTERNALS__ = { invoke: async command => command === "api_bootstrap" ? structuredClone(connection) : { phase: "ready", error_code: null } };
+  }, connection);
+  await page.route(`${connection.base_url}/**`, async route => {
+    const path = new URL(route.request().url()).pathname;
+    const item = { playable_id: "synthetic-playable", device_id: "synthetic-device", title: "Synthetic movie", identity_status: "confirmed", position_ms: 12000, duration_ms: 60000, completed: false };
+    const body = path.endsWith("/ready") ? { status: "ready", components: { api: "ready", storage: "ready" } }
+      : path.endsWith("/connectors") ? { vlc: { enabled: false, state: "disabled", error_code: null, last_observed_at: null, last_playback_state: null, port: 8080, automatic_enabled: false, credential_saved: false } }
+      : path.endsWith("/sessions") ? { items: [{ ...item, id: "synthetic-session", source: "simulation", state: "paused", active_time_ms: 1000 }], next_cursor: null }
+      : path.endsWith("/progress") ? { items: [item], next_cursor: null }
+      : path.endsWith("/local-library") ? { items: [{ id: "synthetic-show", title, kind: "series", playable_count: 1 }], next_cursor: null }
+      : path.endsWith("/local-library/synthetic-show") ? { items: [{ id: "synthetic-episode", playable_id: "p", title: "Synthetic E01", kind: "episode", season_number: 1, episode_number: 1, position_ms: 0, last_session_id: null }], seasons: [1], next_cursor: null }
+      : { items: [], next_cursor: null };
+    await route.fulfill({ status: route.request().method() === "OPTIONS" ? 204 : 200, headers: {
+      "Access-Control-Allow-Origin": "http://127.0.0.1:1420", "Access-Control-Allow-Headers": "authorization,content-type", "Access-Control-Allow-Methods": "GET,POST",
+    }, contentType: "application/json", body: route.request().method() === "OPTIONS" ? "" : JSON.stringify(body) });
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Synthetic movie", level: 2 })).toBeVisible();
+}
+
+async function tabTo(page: Page, target: Locator) {
+  for (let count = 0; count < 65; count++) {
+    if (await target.evaluate(element => element === document.activeElement)) return;
+    await page.keyboard.press("Tab");
+  }
+  throw new Error("Keyboard target was not reachable within one bounded tab cycle");
+}
+
+test("keyboard navigation, skip link, show details and search keep a logical focus destination", async ({ page }) => {
+  await fixtures(page);
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("main")).toBeFocused();
+  await tabTo(page, page.getByRole("button", { name: "Library", exact: true }));
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Your library." })).toBeFocused();
+  const card = page.getByRole("button", { name: `Open ${title}`, exact: true });
+  await expect(card).toBeVisible(); await tabTo(page, card); await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: title, exact: true })).toBeFocused();
+  await page.keyboard.press("Tab"); await expect(page.getByRole("combobox", { name: "Season", exact: true })).toBeFocused();
+  await tabTo(page, page.getByRole("button", { name: "All shows & movies" })); await page.keyboard.press("Enter");
+  await expect(page.getByRole("searchbox")).toBeFocused();
+  await tabTo(page, card); await page.keyboard.press("Enter");
+  await tabTo(page, page.getByRole("button", { name: "Search library", exact: true })); await page.keyboard.press("Enter");
+  await expect(page.getByRole("searchbox")).toBeFocused();
+  await tabTo(page, page.getByRole("button", { name: "Connections", exact: true })); await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { name: "Connections." })).toBeFocused();
+  await tabTo(page, page.getByLabel("VLC HTTP password", { exact: true }));
+  await page.keyboard.type("jkmfl"); await expect(page.getByLabel("VLC HTTP password")).toHaveValue("jkmfl");
+  await page.keyboard.press("Shift+Tab"); await expect(page.getByLabel("VLC HTTP port", { exact: true })).toBeFocused();
+});
+
+test("long titles and controls reflow at 320px and at 200 percent CSS zoom", async ({ page }) => {
+  await fixtures(page);
+  mkdirSync(evidence, { recursive: true });
+  for (const [width, zoom] of [[320, 1], [640, 2]] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.evaluate(zoom => { document.body.style.zoom = String(zoom); }, zoom);
+    for (const name of ["Home", "Library", "Connections"]) {
+      await page.getByRole("button", { name, exact: true }).click();
+      await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      if (name === "Library") {
+        await page.getByRole("button", { name: `Open ${title}`, exact: true }).click();
+        await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      }
+    }
+    await page.screenshot({ path: resolve(evidence, `a11y-reflow-${width}.png`), fullPage: true });
+  }
+});
+
+test("a prior search request cannot steal focus after service reconnection", async ({ page }) => {
+  await fixtures(page);
+  await page.getByRole("button", { name: "Search library", exact: true }).click();
+  await expect(page.getByRole("searchbox")).toBeFocused();
+  let ready = false;
+  await page.route("**/api/v1/ready", route => route.fulfill({ status: ready ? 200 : 503,
+    headers: { "Access-Control-Allow-Origin": "http://127.0.0.1:1420", "Access-Control-Allow-Headers": "authorization" },
+    contentType: "application/json", body: JSON.stringify(ready ? { status: "ready", components: { api: "ready", storage: "ready" } } : { error: { code: "storage_unavailable" } }) }));
+  const navigation = page.getByRole("button", { name: "Connections", exact: true });
+  await navigation.focus();
+  await expect(page.getByRole("button", { name: "Restart local service" })).toBeVisible();
+  ready = true;
+  await expect(page.getByRole("searchbox")).toBeVisible();
+  await expect(navigation).toBeFocused();
+});
+
+
+test("enabled text and control boundaries meet scoped contrast checks, with visible keyboard focus", async ({ page }) => {
+  await fixtures(page); await page.setViewportSize({ width: 1440, height: 1000 });
+  const audits = [];
+  mkdirSync(evidence, { recursive: true });
+  for (const name of ["Home", "Library", "Connections"]) {
+    await page.getByRole("button", { name, exact: true }).click();
+    if (name === "Library") await expect(page.getByRole("searchbox")).toBeVisible();
+    if (name === "Connections") await expect(page.getByLabel("VLC HTTP password")).toBeVisible();
+    const audit = await contrastAudit(page); audits.push({ page: name, ...audit });
+    expect(audit.failures).toEqual([]); expect(audit.textChecked).toBeGreaterThan(5);
+    await tabTo(page, name === "Connections" ? page.getByLabel("VLC HTTP password") : page.getByRole("button", { name: "Search library", exact: true }));
+    const focus = await page.evaluate(() => {
+      const element = document.activeElement!, style = getComputedStyle(element), rect = element.getBoundingClientRect();
+      return { visible: element.matches(":focus-visible"), width: style.outlineWidth, style: style.outlineStyle, color: style.outlineColor, inside: rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight };
+    });
+    expect(focus).toMatchObject({ visible: true, width: "2px", style: "solid", inside: true });
+    await page.screenshot({ path: resolve(evidence, `a11y-focus-${name.toLowerCase()}.png`), fullPage: true });
+  }
+  writeFileSync(resolve(evidence, "a11y-contrast.json"), JSON.stringify(audits, null, 2));
+});

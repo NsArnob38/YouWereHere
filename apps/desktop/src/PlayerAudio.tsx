@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 // Audio output checks never touch playback sessions, position or source files.
-export function PlayerAudio({ media }: { media: RefObject<HTMLVideoElement | null> }) {
+export function PlayerAudio({ media, children }: { media: RefObject<HTMLVideoElement | null>; children?: ReactNode }) {
   const [testing, setTesting] = useState(false), [message, setMessage] = useState("");
   const context = useRef<AudioContext | null>(null);
   useEffect(() => {
@@ -33,6 +33,7 @@ export function PlayerAudio({ media }: { media: RefObject<HTMLVideoElement | nul
     }
   };
   return <details className="player-audio"><summary>Sound troubleshooting</summary>
+    {children}
     <button disabled={testing} onClick={() => void testSound()}>{testing ? "Testing sound…" : "Test sound"}</button>
     {message && <p role="status">{message}</p>}
   </details>;

@@ -20,4 +20,4 @@ Final artifact validation: **252 checks / 207 local links**; Git whitespace chec
 
 ## Open gates
 
-Tests never touch the user's media/history/credentials/preferences. Close MediaMark, install the updated single setup and choose **Resume in VLC** on a local item. Installed/native UX and real compressed-video/keyframe/EOF cases still need verification; generated WAV success is narrower. Custom VLC installs require manual launch. Installer wizard/upgrade, clean-VM, full native accessibility and remote CI remain open. No commit/push.
+On 2026-12-07, the user confirmed timeline tracking, saved positions and reopening a saved entry in VLC at that position after restarting MediaMark. This closes the basic installed resume check on their setup. The compressed-video/keyframe/EOF matrix, clean Windows installation, full native accessibility and remote CI remain open. Automated tests use isolated media and profiles.

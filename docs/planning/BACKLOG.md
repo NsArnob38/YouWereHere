@@ -19,10 +19,10 @@ All entries are unimplemented unless explicitly marked otherwise. Priority P0 bl
 | B-030 | P0 / 4 / L | Local replay/hardening implemented: gap/permutation, terminal suffix, skew, seek/rate/null, recovery and completion-history tests. Large-history performance remains B-044. | B-016,020 | FR-004,010,011, NFR-004 |
 | B-040 | P0 / 5 / S | USER BASIC READ VERIFIED: VLC 3.0.23/API 3 stopped/playing/paused summaries supplied, local URI/duration present during playback; pinned seconds-based source checked. Full live EOF/control/seek support matrix remains OPEN. | B-018,030 | FR-006,009 |
 | B-041 | P0 / 5 / L | IMPLEMENTED locally: independent bounded read transport/Windows owner guard, normalizer/worker, scoped session-password Connections UI, progress/retry/disable diagnostics. See B041_VLC_ADAPTER_REPORT.md. User desktop collection/seek/disconnect validation OPEN; no automatic EOF completion. | B-040 | FR-006,007,012,017 |
-| B-042 | P0 / 5 / M | IMPLEMENTED locally (v0.1.1): scoped saved-session resume, validated local path, observed <=2000-ms seek, cold launch with remembered opt-in, cancellation and independent player lifetime. Real isolated VLC tests pass; user installed/native/full video matrix OPEN. See B042_RESUME_REPORT.md / ADR-017. | B-041,042a | FR-009 |
-| B-042a | P0 / 5 / M | USER CONFIRMED automatic tracking works (2026-10-29). Remembered setup, Windows vault, reconnection/file details implemented and isolated real-VLC tests pass. Detailed seek/restart/native lifecycle acceptance remains separate. See B042_AUTOMATIC_VLC_REPORT.md and ADR-014. B-042 open/resume remains pending. | B-041a | FR-006,012,018 |
+| B-042 | P0 / 5 / M | USER VERIFIED on their installed setup (2026-12-07): the saved entry reopened in VLC at the saved position after restarting MediaMark. Isolated VLC tests also pass. The full video and lifecycle test matrix remains open. See B042_RESUME_REPORT.md / ADR-017. | B-041,042a | FR-009 |
+| B-042a | P0 / 5 / M | USER CONFIRMED automatic tracking works (2026-10-29). Remembered setup, Windows vault, reconnection/file details implemented and isolated real-VLC tests pass. The user reconfirmed timeline tracking and position saving on 2026-12-07. See B042_AUTOMATIC_VLC_REPORT.md and ADR-014. | B-041a | FR-006,012,018 |
 | B-041a | P0 / 5 / S | Filename display correction: observed basename labels provisional playables without changing events or overriding manual matches. User screenshot confirms live paused progress; rebuilt native label validation remains open. See B041_TITLE_FIX_REPORT.md. | B-041 | FR-007,008 |
-| B-043 | P0 / 5 / M | Functional navigation and match review; offline VLC -> dashboard -> restart -> resume demo with recorded evidence. | B-020,041,042 | FR-008, UC-01–05 |
+| B-043 | P0 / 5 / M | Core VLC demo user-verified on the installed setup (2026-12-07). MediaMark tracks VLC, saves the last position, and reopens the saved entry at that position after restart. A separately observed offline run and broader navigation and match-review acceptance remain open. | B-020,041,042 | FR-008, UC-01–05 |
 | B-043a | P0 / 5 / M | User-prioritized frontend: dark media shell, offline decorative art, real-data feature/cards, History/Saved progress navigation and coordinated Library/Connections. Local browser/unit/build validation; native visual confirmation remains open. See B043_FRONTEND_REPORT.md and ADR-015. This does not close full B-043 resume acceptance. | B-042a | FR-008,012, NFR-006 |
 | B-044 | P1 / 5 / M | Performance, accessibility, bounded retries/logs, interrupted lifecycle tests on reference Windows machine. | B-043 | NFR-005,006,009 |
 | B-045 | P0 / 5 / S | User-requested single installer: canonical MediaMark-Setup.exe, stable current-user app/shortcut, retained data identity, reproducible NSIS build and read-only payload/runtime proof. Implemented locally; wizard/upgrade/installed UI and clean-VM/signing gates OPEN. See B045_DISTRIBUTION_REPORT.md / ADR-016. | B-043a | NFR-008,011 |
@@ -35,7 +35,7 @@ All entries are unimplemented unless explicitly marked otherwise. Priority P0 bl
 | B-110 | P2 / 11 / L | Discovery graph/analytics reconciliation, no fabricated metrics. | Tracking stable | Future blueprint |
 | B-120 | P2 / 12 / L | Packaging hardening, privacy/export/delete/restore controls and release test gates. | Prior enabled features | FR-014, NFR-008,012 |
 
-Next: user installed/native B-042 resume verification and B-043 offline track -> save -> restart -> resume demonstration, then B-044 hardening. See [resume evidence](B042_RESUME_REPORT.md), [frontend evidence](B043_FRONTEND_REPORT.md) and [connection guide](../development/VLC_CONNECTION.md). B-011/018 clean-machine/visual and B-019 remote CI gates remain open. No Spotify pairing is needed now.
+Next: release hardening for the verified VLC workflow, including clean Windows installation, a recorded offline run and remote CI. See [resume evidence](B042_RESUME_REPORT.md), [frontend evidence](B043_FRONTEND_REPORT.md) and [connection guide](../development/VLC_CONNECTION.md).
 
 ## User-requested local player extension
 
@@ -58,3 +58,55 @@ B-049a (P0 / reported preparation failure): v0.3.2 repairs Windows audio-cache o
 B-044b (P1 / bounded performance slice): v0.3.3 adds a temporary-root 100k-event probe, removes unused ORM event hydration and reuses only the exact selected same-transaction projection. Preserve replay/late-event/receipt/completion invariants. See [performance evidence](B044_PERFORMANCE_REPORT.md) / ADR-023 for normal/long-session measurements and remaining gates.
 
 B-044c (P1 / next ready hardening design): long-session writes/history exceed NFR-005 (176/1554 ms p95 at 10k observations per session). Design replay-equivalent projection/diagnostic acceleration, with migration/backup/recovery review if persistent state is added. Preserve out-of-order/terminal/recovery/receipt/manual correction behavior; require passing long-profile and parity evidence before closing. Depends on B-044b; no external account required.
+
+2026-11-19 B-044c design/parity gate: DONE as a bounded slice. ADR-024 selects a database-lifetime bounded cache and indexed neighbors, with commit-only publication, invalidation and full-replay fallback. Fifty new candidate cases pass; runtime remains v0.3.3. See [design evidence](B044_LONG_SESSION_DESIGN_REPORT.md).
+
+B-044c runtime integration (P1 / original acceptance plan, now passed for warm local service targets): implement ADR-024 under the existing lease/UoW, validate rollback/commit failure/eviction/recovery/remap/concurrency and cached-versus-full API parity, then rerun actual normal/long/cold profiles. Warm runtime performance/correctness now pass; cold/native/soak gates remain OPEN. No persistent schema change is selected; do not claim application speed from pure-kernel timings.
+
+## Runtime continuation - 2026-11-19
+
+B-044c runtime integration is implemented locally in v0.3.4: indexed neighbor validation, pure append state, a Database-owned 128-entry LRU and commit/read-only publication guards. Schema, event contract and policy-v1 remain unchanged. Cold, late, recovered and invalidated histories retain full replay. The prior design-only status above is historical. See [runtime validation and measurements](B044_LONG_SESSION_RUNTIME_REPORT.md) for acceptance and remaining release gates.
+
+B-044c warm runtime acceptance: DONE locally. 531 source tests pass; 100k/10k-per-session writes/history p95 16.194/5.695 ms, full replay API equality and integrity verified. Cold history 1453.066 ms remains outside target. B-044d (P1 / next ready): bounded sustained concurrent/restart/crash validation in isolated roots, with actual cadence, warm/cold separation and replay parity; investigate cold-history acceleration only with evidence. Broader B-044 and installed/native/clean-VM/remote-CI gates remain OPEN.
+
+## 2026-11-26 B-044d bounded reliability acceptance
+
+DONE for two 120-second concurrent service profiles at 100k events and three owned 10k-event crash fixtures. 542 backend source cases pass, including 11 new probe cases. All pages match cache-disabled replay; immutable evidence, expected bookmarks/counts and integrity/FKs pass. Write p95 25.462/25.139 ms; actual writes 4.917/4.920 Hz versus requested 5 Hz. Cold long history 1493.668 ms; one 245.123-ms normal-profile write and one startup lock retry per killed child are disclosed. See [evidence and limits](B044_SUSTAINED_RELIABILITY_REPORT.md). No runtime/schema/package change; v0.3.4 installer retained.
+
+B-044e (P1 / next ready): keyboard/focus/contrast review of Home, grouped Library, player tools and Connections using synthetic data; preserve scoped shortcuts, cancellation and one native volume control. Record browser versus native acceptance separately. B-044d follow-up: isolated native restart acceptance for the post-kill cleanup window; the developer runner's retries do not prove application retry behavior. Exact-rate/hour-scale endurance, cold-history, native/installed/clean-VM and remote-CI gates remain OPEN. No Spotify setup is required.
+
+## 2026-11-26 B-044e accessibility hardening
+
+Implemented locally in v0.3.5 under ADR-025: page/show/player focus destinations, Library search intent without remounting catalog forms, native/editable/modified-key ownership, stronger enabled-control boundaries and narrow/long-title layout fixes. Focus intent is scoped to its current API connection so reconnection cannot replay a stale search request. See [scoped verification and release evidence](B044_ACCESSIBILITY_REPORT.md). Full NFR-006/native AT/complex-gradient contrast acceptance remains OPEN.
+
+B-044e bounded browser/release gate: DONE locally. 73 frontend unit cases, ten browser scenarios and seven fresh final installer/frozen cases pass; strict TypeScript/Vite and locked NSIS build pass. Scoped text/boundary minima 5.124:1/3.893:1; skipped complex backgrounds and native/advanced form limits remain explicit. One canonical v0.3.5 installer is ready; the installed app was not replaced by automation.
+
+B-044f (P1 / next ready): keyboard focus and status announcements through import review completion/cancellation, advanced catalog save/cancel, and connection setup/pause/forget success/failure. Use synthetic/isolated state, preserve secrets/consent/cancellation and avoid automated real user setup. Native restart/installed/AT/clean-machine, cold-history and remote-CI gates remain separate. No Spotify pairing is needed.
+
+## 2026-11-26 user-reported local playback delay
+
+B-052 (P0 / user incident) takes priority over B-044f. v0.3.6 uses authenticated six-second, on-demand H.264/AAC compatibility sections for supported MKVs instead of blocking on complete-file preparation. Keep direct files direct, original identity/full timeline and pause/save/close ownership; preserve the completed-MP4 fallback where MSE is unavailable. See [ADR-026](../decisions/ADR-026-on-demand-compatible-playback.md) and [startup/seek/audio/package evidence](B052_FAST_PLAYBACK_REPORT.md). Synthetic startup is about two seconds rather than a roughly 24-second whole-file conversion wait for the five-minute fixture. Exact user-file/installed native acceptance remains OPEN; no universal instant-play claim.
+
+B-052 bounded implementation/package gate: DONE locally. Final v0.3.6 installer passes seven fresh packaged checks; 558 source backend, 78 frontend and eleven browser cases also pass. Next acceptance is the affected file in the installed app; B-044f remains the next unrelated development slice after incident acceptance.
+
+## 2026-11-26 seek buffering correction
+
+B-052a / ADR-027 follows the user's seek-buffering report before B-044f. v0.3.7 uses two-second on-demand sections, request-local cancellation, owned TS clock normalization and decoder preroll/tail trimming with independently decodable frames. Sustained audio/video, repeated seek and saved-position restore pass locally: 569 backend source, 78 frontend and eleven browser cases. Latest generated-media far seek is 1.936 seconds, buffered return 0.243 seconds, reopen 0.951 seconds; these are not universal native targets. See [complete evidence and final installer verification](B052A_SEEK_BUFFERING_REPORT.md). Exact user-file/native/installed acceptance and previous unrelated release gates remain open. No user data/settings/installed app was modified and no commit/push was performed.
+
+B-052a bounded implementation/package gate: DONE locally. Stable v0.3.7 installer built; seven fresh final packaged cases pass (576 backend cases total), with TypeScript/Vite, locked NSIS and artifact validation passing. User-installed/native affected-file acceptance remains OPEN.
+
+B-044f implementation (2026-11-27): import, catalog and connection form feedback and focus are implemented in v0.3.8 under [ADR-028](../decisions/ADR-028-form-feedback-and-focus.md). Native picker, AT and installed acceptance remain open.
+
+B-044f local implementation and packaging checks passed. The next bounded release check is an isolated native restart through the post-kill window identified by B-044d. Affected-file playback acceptance remains open for B-052a.
+
+B-044d native follow-up on v0.3.8: the isolated Rust supervisor and bundled backend restarted on the first attempt and retained the synthetic bookmark. The full relocated desktop test is ready to run once the existing MediaMark desktop is closed. See [progress and evidence](PHASE_2_PROGRESS.md).
+
+B-044d native follow-up passed on the relocated v0.3.8 desktop. The first relaunch reached loopback health and retained the 12:34 bookmark. The later player layout request is tracked as a bounded presentation update in v0.3.9. See [progress and evidence](PHASE_2_PROGRESS.md).
+
+B-052 native follow-up: [ADR-029](../decisions/ADR-029-native-player-prototype.md) records the Windows libVLC proof for the actual file and generated media. Tauri host integration, playback controls, output on the user's speakers and candidate runtime distribution still need separate acceptance.
+
+B-052 native follow-up: [ADR-030](../decisions/ADR-030-native-player-in-main-window.md) integrates the HWND surface and native playback controls. The isolated Tauri run on the affected file verified visible pixels, fast-forward, 2? output and restoration. Runtime distribution and installed acceptance are open.
+
+B-052 fullscreen dock follow-up shipped locally in v0.4.2. Isolated installed playback verified unchanged fullscreen surface dimensions across show and hide, keyboard access, Escape after pause and bookmark saving. Physical cursor, multi-monitor and native assistive technology acceptance remain open. See [progress and evidence](PHASE_2_PROGRESS.md).
+
+B-052 dock edge correction shipped locally in v0.4.3. The installed Windows clipping check verified that all four curved corners retain the video underneath them. See [progress and evidence](PHASE_2_PROGRESS.md).

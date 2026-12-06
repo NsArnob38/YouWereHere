@@ -1,0 +1,21 @@
+{
+  "kind": "test-only pure reduction timing",
+  "python": "3.14.2",
+  "platform": "Windows-11-10.0.26200-SP0",
+  "initial_observations": 10000,
+  "warmups": 5,
+  "full_replay": {
+    "samples": 30,
+    "p95_us": 4166.3,
+    "max_us": 4301.9
+  },
+  "candidate_append": {
+    "samples": 30,
+    "p95_us": 9.8,
+    "max_us": 11.9
+  },
+  "paired_projections_equal": true,
+  "retained_prior_observations": 1,
+  "database_runtime_integration": false,
+  "nfr_005_application_gate_closed": false
+}

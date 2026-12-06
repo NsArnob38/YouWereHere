@@ -15,7 +15,7 @@ from mediamark.local_media.compatibility import (
 from mediamark.local_media.formats import mkv_metadata, mp4_metadata
 
 
-def synthetic_source(root):
+def synthetic_source(root, seconds=4):
     # Dev-only pinned FFmpeg generates valid timestamped media; no copyrighted fixtures.
     from imageio_ffmpeg import get_ffmpeg_exe
 
@@ -29,11 +29,11 @@ def synthetic_source(root):
         "-f",
         "lavfi",
         "-i",
-        "color=c=blue:s=160x90:r=25:d=4",
+        f"color=c=blue:s=160x90:r=25:d={seconds}",
         "-f",
         "lavfi",
         "-i",
-        "sine=frequency=440:sample_rate=48000:duration=4",
+        f"sine=frequency=440:sample_rate=48000:duration={seconds}",
         "-map",
         "0:v",
         "-map",

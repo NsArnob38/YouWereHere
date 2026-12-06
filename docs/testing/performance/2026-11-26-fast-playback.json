@@ -1,0 +1,34 @@
+{
+  "source_duration_s": 300,
+  "source_bytes": 7390464,
+  "first_frame_ms": 2017.1028000000006,
+  "far_seek_ms": 2950.117299999998,
+  "resume_ms": 1963.0463000000018,
+  "requested_segments": [
+    0,
+    1,
+    39,
+    40,
+    41,
+    40,
+    41
+  ],
+  "whole_file_preparations": 0,
+  "decoded_nonzero_audio": true,
+  "original_bookmark_identity": true,
+  "environment": {
+    "platform": "Windows 11 build 26200 AMD64",
+    "python": "3.14.2",
+    "browser": "Playwright Chromium",
+    "fixture_resolution": "160x90",
+    "fixture_video": "H.264",
+    "fixture_audio": "E-AC-3"
+  },
+  "baseline_full_file_conversion_s": 23.948,
+  "earlier_browser_run_ms": {
+    "first_frame_ms": 2054.620799999997,
+    "far_seek_ms": 1924.3603999999978,
+    "resume_ms": 937.5817999999999
+  },
+  "scope": "Two observed generated-media browser runs; poll-confirmed readiness (not frame-level timing or p95), native speakers/user file unverified"
+}

@@ -31,3 +31,26 @@ it("searches server-side and blocks opening another file while playback is activ
   fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic show" }));
   expect(await screen.findByRole("button", { name: "Play here" })).toBeDisabled();
 });
+
+it("moves focus into show details and returns it to search without stealing later focus", async () => {
+  render(<LibraryBrowser connection={connection} revision={0} onPlay={vi.fn()} playerActive={false} />);
+  const card = await screen.findByRole("button", { name: "Open Synthetic show" });
+  card.focus(); fireEvent.click(card);
+  expect(screen.getByRole("heading", { name: "Synthetic show" })).toHaveFocus();
+  fireEvent.click(screen.getByRole("button", { name: /All shows & movies/ }));
+  expect(screen.getByRole("searchbox")).toHaveFocus();
+  const filter = screen.getByLabelText("Show", { exact: true }); filter.focus();
+  await screen.findByRole("button", { name: "Open Synthetic show" });
+  expect(filter).toHaveFocus();
+});
+
+it("handles a new app search request from details and ignores stale request tokens", async () => {
+  const props = { connection, revision: 0, onPlay: vi.fn(), playerActive: false };
+  const view = render(<LibraryBrowser {...props} searchRequest={1} />);
+  expect(screen.getByRole("searchbox")).toHaveFocus();
+  fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic show" }));
+  view.rerender(<LibraryBrowser {...props} searchRequest={1} revision={1} />);
+  expect(screen.getByRole("heading", { name: "Synthetic show" })).toHaveFocus();
+  view.rerender(<LibraryBrowser {...props} searchRequest={2} />);
+  expect(screen.getByRole("searchbox")).toHaveFocus();
+});

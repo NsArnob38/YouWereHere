@@ -20,6 +20,14 @@ powershell.exe -NoProfile -File scripts/Package-Desktop.ps1
 
 This uses project-local Rust, freezes Python, builds React/Tauri/NSIS and stages the verified file at the same output. Build dependencies may need internet; tracking remains local. `-SkipBuild` only stages an existing installer and does not prove freshness.
 
+## Native playback
+
+The fullscreen controls hide after about three seconds of inactivity during playback. Move the mouse or press Tab to bring the controls back. The dock stays open while paused or when you use its controls. Press Escape to return to the regular player.
+
+The installer includes the x64 libVLC runtime, its playback plug-ins and VideoLAN notices. An existing 32-bit VLC installation can still be used for external playback and tracking. MediaMark prefers its bundled engine for the in-app player. **Native playback · Original video** confirms that the renderer is opening the original. **Exit fullscreen** returns to the regular player.
+
+The build stages a pinned VideoLAN archive via `scripts/Stage-LibVlc.ps1`. It verifies SHA-256 before extracting the selected runtime files. The archive and matching source are available from [VideoLAN's v3.0.23 release directory](https://download.videolan.org/pub/videolan/vlc/3.0.23/).
+
 Read-only payload check with 7-Zip on PATH:
 
 ```powershell

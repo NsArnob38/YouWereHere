@@ -1,0 +1,72 @@
+{
+  "client_date": "2026-11-26",
+  "release": "0.3.7",
+  "browser": {
+    "source_duration_s": 300,
+    "source_bytes": 7390464,
+    "first_frame_ms": 1015.8989000000001,
+    "far_seek_ms": 1935.5737000000008,
+    "rapid_seek_ms": 242.93929999999818,
+    "resume_ms": 950.8397999999943,
+    "requested_segments": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      119,
+      120,
+      121,
+      89,
+      29,
+      121,
+      120,
+      121
+    ],
+    "whole_file_preparations": 0,
+    "decoded_nonzero_audio": true,
+    "sustained_playback_seconds": 8,
+    "audio_continuity": {
+      "samples": 175,
+      "max_quiet_samples": 0
+    },
+    "original_bookmark_identity": true
+  },
+  "converter": {
+    "fixture": "generated testsrc2/sine H.264/E-AC-3, 1920x1080/25 fps, 30 seconds",
+    "final_converter_2s_runs": [
+      {
+        "elapsed_s": 1.282,
+        "valid": true,
+        "bytes": 2118572
+      },
+      {
+        "elapsed_s": 1.26,
+        "valid": true,
+        "bytes": 2118572
+      },
+      {
+        "elapsed_s": 1.206,
+        "valid": true,
+        "bytes": 2118572
+      }
+    ],
+    "original_unchanged": true,
+    "warmup_runs": 0,
+    "scope": "Three converter-only observations; not p95/native speaker or exact user-file evidence"
+  },
+  "earlier_final_browser_ms": {
+    "first_frame_ms": 2067.3988,
+    "far_seek_ms": 1941.367,
+    "rapid_seek_ms": 229.7718,
+    "resume_ms": 950.5282
+  },
+  "v036_reference_far_seek_ms": 2950.1173,
+  "scope": "Local observations without warmups/p95; browser poll-confirmed readiness, not frame-exact/native speakers or exact user-file acceptance"
+}

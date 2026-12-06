@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { subtitleVtt } from "./subtitles";
 import { formatPosition } from "./Dashboard";
+import { Icon } from "./Icon";
 
 export function PlayerTools({ media, disabled }: { media: RefObject<HTMLVideoElement | null>; disabled: boolean }) {
   const [speed, setSpeed] = useState(1), [time, setTime] = useState(0), [duration, setDuration] = useState(0), [available, setAvailable] = useState(false);
@@ -18,7 +19,7 @@ export function PlayerTools({ media, disabled }: { media: RefObject<HTMLVideoEle
     const sync = () => { setAvailable(video.readyState >= 1); setSpeed(video.playbackRate); setTime(video.currentTime); setDuration(Number.isFinite(video.duration) ? video.duration : 0); };
     const keys = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement;
-      if (locked.current || event.altKey || event.ctrlKey || event.metaKey || target.closest("input,select,textarea,button,[contenteditable=true],summary")) return;
+      if (event.defaultPrevented || locked.current || event.altKey || event.ctrlKey || event.metaKey || target.closest("video,input,select,textarea,button,[contenteditable],summary")) return;
       let used = true;
       switch (event.key.toLowerCase()) {
         case " ": case "k": if (video.paused) void video.play().catch(() => setNotice("Press the player's Play control to start.")); else video.pause(); break;
@@ -36,11 +37,15 @@ export function PlayerTools({ media, disabled }: { media: RefObject<HTMLVideoEle
     return () => { captionGeneration.current++; for (const name of ["loadedmetadata", "timeupdate", "durationchange", "ratechange", "emptied"]) video.removeEventListener(name, sync); region?.removeEventListener("keydown", keys as EventListener); track.current?.remove(); if (captionUrl.current) URL.revokeObjectURL(captionUrl.current); };
   }, [media]);
   return <div className="player-tools">
-    <div className="player-tool-row"><button disabled={disabled || !available} onClick={() => seek(-10)} aria-label="Back 10 seconds">↶ 10s</button><button disabled={disabled || !available} onClick={() => seek(10)} aria-label="Forward 10 seconds">10s ↷</button>
+    <div className="player-tool-row">
+      <div className="player-tool-group">
+      <button disabled={disabled || !available} onClick={() => seek(-10)} aria-label="Back 10 seconds">↶ 10s</button><button disabled={disabled || !available} onClick={() => seek(10)} aria-label="Forward 10 seconds">10s ↷</button>
       <label>Speed<select aria-label="Playback speed" disabled={disabled || !available} value={speed} onChange={event => { if (media.current) media.current.playbackRate = Number(event.target.value); }}>{[.5, .75, 1, 1.25, 1.5, 2].map(rate => <option key={rate} value={rate}>{rate}×</option>)}</select></label>
-      <span className="player-time">{formatPosition(Math.floor(time * 1000))}{duration > 0 ? ` / ${formatPosition(Math.floor(duration * 1000))} · ${formatPosition(Math.max(0, Math.floor((duration - time) * 1000)))} left` : ""}</span>
+      </div>
+      <div className="player-tool-group">
       {document.pictureInPictureEnabled && <button disabled={disabled || !available} onClick={async () => { try { if (document.pictureInPictureElement) await document.exitPictureInPicture(); else await media.current?.requestPictureInPicture(); } catch { setNotice("Picture-in-picture is unavailable for this file or desktop runtime."); } }}>Picture in picture</button>}
       <button disabled={disabled || !available} onClick={() => file.current?.click()}>Load subtitles</button>
+      </div>
       <input ref={file} aria-label="Subtitle file" type="file" hidden accept=".srt,.vtt" onChange={async event => {
         const selected = event.target.files?.[0]; event.target.value = ""; if (!selected) return;
         const generation = ++captionGeneration.current;
@@ -57,7 +62,13 @@ export function PlayerTools({ media, disabled }: { media: RefObject<HTMLVideoEle
       }} />
     </div>
     {caption && <div className="caption-controls"><span>{caption}</span><button onClick={() => { if (track.current) track.current.track.mode = captionOn ? "disabled" : "showing"; setCaptionOn(!captionOn); }}>{captionOn ? "Hide subtitles" : "Show subtitles"}</button><button onClick={() => { captionGeneration.current++; track.current?.remove(); track.current = null; URL.revokeObjectURL(captionUrl.current); captionUrl.current = ""; setCaption(""); }}>Remove subtitles</button></div>}
-    <details className="player-shortcuts"><summary>Keyboard shortcuts</summary><p>Focus the player: Space / K — play or pause · J / ← — back 10s · L / → — forward 10s · M — mute · F — fullscreen. Shortcuts stay inactive while editing fields or buttons.</p></details>
+    <div className="player-tool-meta">
+      <div className="player-time"><Icon name="clock" /><strong>{formatPosition(Math.floor(time * 1000))}</strong>
+        {duration > 0 && <><span>/ {formatPosition(Math.floor(duration * 1000))}</span>
+        <span className="player-remaining">{formatPosition(Math.max(0, Math.floor((duration - time) * 1000)))} left</span></>}
+      </div>
+      <details className="player-shortcuts"><summary>Keyboard shortcuts</summary><p>Focus the player region: Space / K — play or pause · J / ← — back 10s · L / → — forward 10s · M — mute · F — fullscreen. Video controls keep their native keys. Shortcuts stay inactive while editing fields or buttons.</p></details>
+    </div>
     {notice && <p role="status">{notice}</p>}
   </div>;
 }

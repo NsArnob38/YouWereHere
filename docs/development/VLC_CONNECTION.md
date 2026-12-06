@@ -73,3 +73,7 @@ Import files in Library and choose Play here or Open in VLC. Save & continue in 
 ## In-app audio compatibility
 
 VLC also supplies a private offline conversion process for H.264 MKV with E-AC-3/AC-3/DTS when Play here is selected. It uses an isolated configuration and no HTTP listener or remembered credential. It does not control your existing VLC window or generate observed playback. AAC stereo output is disposable; events/bookmarks and Open in VLC continue to refer to the original file. See ADR-020 and the installation guide for limits.
+
+## v0.3.6 in-app startup
+
+For supported H.264 MKVs with E-AC-3/AC-3/DTS audio, MediaMark can prepare short compatibility sections on demand rather than waiting for a whole-file copy. It uses an isolated installed VLC converter, without changing preferences or requiring a VLC HTTP tracking connection. Normal VLC tracking/resume setup above is separate. Compatible files keep their direct path; MSE-unavailable runtimes retain complete-file preparation. Original files/bookmarks are preserved; the temporary H.264/stereo-AAC rendition can differ in quality. See [startup measurements and native acceptance limits](../planning/B052_FAST_PLAYBACK_REPORT.md).

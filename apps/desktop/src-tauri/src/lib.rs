@@ -2,6 +2,7 @@
 
 mod job;
 mod media;
+mod native_player;
 pub mod supervisor;
 
 use serde::Serialize;
@@ -177,13 +178,17 @@ pub fn run() {
             },
         ))
         .manage(state.clone())
+        .manage(native_player::NativePlayerState::default())
         .invoke_handler(tauri::generate_handler![
             sidecar_status,
             api_bootstrap,
             restart_sidecar,
             media::select_media_files,
             media::select_media_folder,
-            media::prepare_media_file
+            media::prepare_media_file,
+            native_player::native_player_available,
+            native_player::native_pointer_activity,
+            native_player::native_player
         ])
         .on_page_load(move |webview, payload| {
             if webview.label() != "main"

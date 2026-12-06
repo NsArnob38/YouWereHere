@@ -159,3 +159,113 @@ The user supplied a screenshot of pre-playback preparation failure. Isolated rep
 ## 2026-11-11 performance hardening
 
 B-044b adds isolated repeatable large-history measurement and a bounded event-read/projection-reuse optimization in v0.3.3. Normal-history latency targets pass locally; long-session and broader release gates are reported separately, not inferred. See [performance report](B044_PERFORMANCE_REPORT.md) and [ADR-023](../decisions/ADR-023-playback-performance-measurement.md).
+
+## 2026-11-19 long-session design and parity
+
+Completed the B-044c design/parity slice under ADR-024. A test-only constant-state append candidate matches unchanged full replay across randomized prefixes, gaps/late terminals, recovery and 10k-observation histories. Fifty new cases and 53 adjacent tests pass. The implementation contract specifies commit-only cache publication, explicit mutation tracking, bounded ownership and full-replay fallback. Production/runtime/schema and installer remain v0.3.3; long-session NFR-005 and runtime integration are still open. See [design report](B044_LONG_SESSION_DESIGN_REPORT.md).
+
+## Runtime continuation - 2026-11-19
+
+B-044c runtime integration is implemented locally in v0.3.4: indexed neighbor validation, pure append state, a Database-owned 128-entry LRU and commit/read-only publication guards. Schema, event contract and policy-v1 remain unchanged. Cold, late, recovered and invalidated histories retain full replay. The prior design-only status above is historical. See [runtime validation and measurements](B044_LONG_SESSION_RUNTIME_REPORT.md) for acceptance and remaining release gates.
+
+Local runtime gate: 531 source tests and six browser scenarios pass. Long-profile write/history p95 are 16.194/5.695 ms at 4.990 actual writes/s, with forced full replay API equality. Cold history remains 1453.066 ms. Next is B-044d sustained concurrent/restart validation; no Spotify setup is needed for that slice.
+
+Release artifact v0.3.4 built and verified: seven fresh installer/frozen checks pass (538 backend cases total), plus six browser scenarios, strict TypeScript/Vite, Ruff/format and 336 artifact checks. Canonical installer hash and acceptance limits are in the runtime report. Installed upgrade/clean-machine/remote CI remain open.
+
+## 2026-11-26 bounded concurrent and crash validation
+
+B-044d adds a developer-only automatically isolated reliability runner and 11 small CI cases, with no application/schema/dependency/package change. 542 backend source tests pass in 33.63 seconds; Ruff/format pass across 90 Python files. Two 120-second 100k-event profiles accept 591 new events and 118 duplicate retries each; all paginated results/raw-column digests/bookmarks/counts/integrity agree with cache-disabled full replay. Write p95 25.462/25.139 ms at actual 4.917/4.920 Hz. Cold long history is 1493.668 ms; one normal write takes 245.123 ms. Three owned 10k-event process terminations preserve commit/rollback/recovery semantics, each with one disclosed transient `storage_in_use` retry. No immediate native restart or hours-long/exact-rate guarantee is inferred. See [complete evidence and limitations](B044_SUSTAINED_RELIABILITY_REPORT.md).
+
+The stable installer remains v0.3.4. User data/player/settings and the installed build were not modified; no commit or push was performed. Next: B-044e keyboard/contrast review and a separate isolated native restart acceptance check; cold-history and broader native/installed/clean-VM/remote-CI gates stay open.
+
+## 2026-11-26 keyboard and focus hardening
+
+B-044e / ADR-025 adds explicit page/show/player focus destinations and request/connection-owned Library search focus, while preserving forms, polling cancellation and playback save/lifetime guards. Native video/form/editable/modified key events keep their own behavior. Enabled-control boundaries, navigation focus visibility, 320px/200% CSS reflow and long-title wrapping/clamping are improved. Release v0.3.5 retains the stable single installer and application/data/vault identity. See [accessibility report](B044_ACCESSIBILITY_REPORT.md) for final counts, scoped contrast data and package evidence.
+
+This is scoped browser/DOM evidence, not full NFR-006 or native screen-reader/video-control certification. No user database/credentials/player preferences or running installation is changed. Next bounded UI work is B-044f form-completion focus/announcements; native restart/installed/AT/clean-machine, cold-history and remote-CI gates remain open.
+
+Final v0.3.5 validation: 73 frontend unit cases, ten browser scenarios, seven fresh final installer/frozen cases, strict TypeScript/Vite and locked Tauri/NSIS packaging pass. Scoped measurements cover 125 text nodes and 17 enabled control boundaries; minima 5.124:1/3.893:1, with 96 complex-background measurements explicitly skipped. 353 artifact checks/308 links and whitespace validation pass. Canonical installer size/hash and full limits are recorded in the accessibility report. No commit or push was performed.
+
+## 2026-11-26 fast compatibility playback
+
+The user's slow local-player report reprioritizes B-052 before further form accessibility work. Whole-file audio conversion was a startup barrier; a generated five-minute fixture took 23.948 seconds. ADR-026 adds scoped authenticated, on-demand six-second H.264/AAC sections, lazy local hls.js loading, original full-timeline bookmarks, owned cancellation and atomic bounded output. Compatible files keep their direct path; unsupported-MSE runtimes retain the earlier fallback. No source/event/schema identity changes or external streaming are introduced. Compatibility video/stereo quality and native/user-file limits are explicit.
+
+See [B-052 evidence](B052_FAST_PLAYBACK_REPORT.md) for final timing/check counts and v0.3.6 installer hash. Native installed/user-file/speaker, clean-machine/registry-reinstall/remote-CI and previous unrelated gates remain open. No user media/database/VLC settings or installed application was used or modified by automated tests; no commit/push was performed.
+
+Final v0.3.6 release validation: 558 backend source cases plus seven fresh installer/frozen cases (565 total), 78 frontend unit cases and eleven browser scenarios pass. Strict TypeScript/Vite, Ruff/format and locked Tauri/NSIS packaging pass. The stable installer is ready for normal close/install/restart; the user's installed application was not replaced automatically.
+
+## 2026-11-26 seek buffering correction
+
+B-052a / ADR-027 follows the user's seek-buffering report before B-044f. v0.3.7 uses two-second on-demand sections, request-local cancellation, owned TS clock normalization and decoder preroll/tail trimming with independently decodable frames. Sustained audio/video, repeated seek and saved-position restore pass locally: 569 backend source, 78 frontend and eleven browser cases. Latest generated-media far seek is 1.936 seconds, buffered return 0.243 seconds, reopen 0.951 seconds; these are not universal native targets. See [complete evidence and final installer verification](B052A_SEEK_BUFFERING_REPORT.md). Exact user-file/native/installed acceptance and previous unrelated release gates remain open. No user data/settings/installed app was modified and no commit/push was performed.
+
+B-052a bounded implementation/package gate: DONE locally. Stable v0.3.7 installer built; seven fresh final packaged cases pass (576 backend cases total), with TypeScript/Vite, locked NSIS and artifact validation passing. User-installed/native affected-file acceptance remains OPEN.
+
+## 2026-11-27 form feedback and focus
+
+B-044f improves import review, advanced catalog forms and VLC action feedback in v0.3.8. See [ADR-028](../decisions/ADR-028-form-feedback-and-focus.md) for focus destinations, live regions and the folder picker limitation.
+
+Validated 83 frontend unit tests, all 11 browser scenarios and a targeted rerun with catalog focus assertions. Seven installer payload and frozen backend checks passed in 19.72 seconds. TypeScript, Vite, locked NSIS packaging and 382 artifact checks passed. The full backend source suite, installed upgrade and native assistive technology checks were outside this run.
+
+The v0.3.8 installer is available at `dist/MediaMark-Setup.exe`. It is 23,840,973 bytes with SHA-256 `cfb5aaf68e9a94b5ab0f64fe23eeea4fff73056913478e2cc481549816871d67`.
+
+## 2026-11-27 native restart follow-up
+
+The relocated desktop smoke now attempts an immediate restart after forced owner exit with seeded playback. A running MediaMark desktop in the same Windows session stopped the test at its single-instance preflight. The current release executable was staged and its checksum matched the release build. Desktop readiness after restart remains open.
+
+An isolated Rust supervisor probe used the v0.3.8 frozen backend. The first owner was killed, and the second was launched immediately against the same synthetic root. The process spawn returned in 7.0 ms, its readiness marker was observed in 731.2 ms, and storage retained the 754000 ms bookmark. This is one supervisor observation. All ten Rust sidecar lifecycle tests also passed.
+
+The relocated v0.3.8 desktop subsequently passed after the existing window closed. The first relaunch returned from spawn in 77.2 ms and reached observed loopback health in 3404.6 ms after relaunch began. It acquired the same database lease and retained the 754000 ms bookmark. The shell test passed in 7.15 seconds. Windows process and socket discovery contributes to the observed timing.
+
+## 2026-11-27 player layout
+
+v0.3.9 responds to the user's player screenshot. The video frame and grouped toolbar form one main panel. Save and close is visually prominent, and episode buttons display their actual adjacent titles. Sound help and the VLC handoff sit below playback. Native controls and save-before-switch semantics follow [ADR-021](../decisions/ADR-021-grouped-library-and-player-tools.md).
+
+Validated 83 frontend unit tests, 11 browser scenarios, seven installer payload and frozen backend checks, and one isolated native restart. Reviewed browser captures at 998 and 320 pixels with no player overflow. The next episode description and save-before-switch were verified in the same browser scenario. The second v0.3.9 desktop launch reached observed loopback health in 2959.1 ms and retained the 12:34 bookmark. Installed visual and native assistive technology acceptance remain open.
+
+Locked NSIS packaging, TypeScript/Vite and 386 artifact checks passed. The canonical v0.3.9 installer is 23,844,159 bytes with SHA-256 `430ca2ea20b4b9ce3b536fe7302f2b4175728d913c20b2411bd77d8adfedcb37`.
+
+## 2026-12-04 native libVLC prototype
+
+The development-only [libVLC prototype](../decisions/ADR-029-native-player-prototype.md) rendered and decoded audio from the original affected episode. Two isolated runs on libVLC 3.0.23 x64 began video and audio output in 353 and 322 ms. The second run verified 7:00 and three other landings in 10?105 ms with 1920?1080 video. Playback advanced 8022 ms during a 4003 ms observation at 2?, with 195 displayed frames and 291 audio output buffers. After database reopen, the saved bookmark restored within 10 ms of the saved position. The generated H.264/E-AC-3 fixture also exercised the same route. Timing uses observed frames and player position, not audio/video capture or physical speaker verification. The Tauri player and installer were unchanged.
+
+## 2026-12-04 native player in the main window
+
+ADR-030 wires libVLC, its owned child surface, and playback controls into the main Tauri player. In a fresh isolated Windows source run using the supplied episode, the visible native child matched the 699 ? 393 UI slot and rendered 241 distinct screen colors in a sampled frame. The UI seeked to 7:00 and then jumped ten seconds. At 2?, the native clock advanced 8440 ms in 4214 ms with 202 displayed frames and 265 audio output buffers. Save and close persisted 438543 ms. Reopening in the native player displayed 438500 ms. Audio counters confirm output buffers, with physical speaker checks still open.
+
+The tested runtime was the official portable x64 libVLC 3.0.23 supplied to the debug build. The current installer and installed app were unchanged. The native controls cover play/pause, timeline and ten-second seeks, rate and volume. Fullscreen, external subtitles and picture in picture remain on the compatibility path. See [ADR-030](../decisions/ADR-030-native-player-in-main-window.md).
+
+Verified the locked Windows debug build, four Rust unit tests, 29 targeted backend cases, TypeScript, 85 frontend unit tests, 11 browser scenarios, and 396 artifact checks. The native test used the source shell with its rebuilt frozen sidecar and a separate data root. Installer and clean-machine verification remain outside this source integration.
+
+## Native fullscreen follow-up
+
+The reported pixelation and stuck audio came from the installed v0.3.9 browser player. The running process used the installed executable and had no libVLC module loaded. Windows had a 32-bit VLC installation. The isolated source test used the previously verified x64 runtime, a separate app identifier and a temporary database while the installed app was left alone. The native HWND rendered in a 1920 × 938 fullscreen slot with the controls below it.
+
+## v0.4.0 installed update
+
+Built and verified the stable installer with the hash-pinned VideoLAN 3.0.23 x64 runtime and notices. All seven installer and frozen-sidecar checks passed. The 61,070,091-byte setup has SHA-256 `b0118944a31b96c845fa1d4f00c8c9d2fb965feb45fcb9beec8f7d171423fb02`. Applied a normal close and in-place current-user update. The registered path was unchanged, and the library database and VLC settings fingerprints matched before and after installation.
+
+The actual installed executable loaded the packaged runtime in an isolated data root. It rendered native fullscreen video, sought to 18:26 and skipped ten seconds, displayed 265 frames and reported 374 audio output buffers over 10.64 seconds at 1×, and advanced 8.43 seconds in 4.22 seconds at 2×. Save and close persisted 1135343 ms and reopen restored 1135300 ms. The Exit fullscreen button passed. One scripted Escape attempt timed out after using the speed selector. The regular installed app was then opened with its existing library, and its backend returned HTTP 200 on loopback health. Physical speaker and clean-machine checks remain open.
+
+On the affected episode, the fullscreen source test reached 18:26 and performed a 10-second skip. At 1×, the native clock advanced 10858 ms over 10865 ms, displaying 271 frames and reporting 381 audio output buffers. The longest interval between observed clock advances in that sample was 236 ms. At 2×, it advanced 8438 ms over 4221 ms, with 202 frames and 266 audio buffers. Escape exited fullscreen and the saved position reopened within 79 ms. Source test and audio output counters do not establish behavior in the old installed player or physical speaker output. The stable installer was left unchanged.
+
+## v0.4.2 fullscreen playback dock
+
+The persistent strip is now a centered dock with icon controls and a filled timeline. It hides after 2.6 seconds of playback inactivity and keeps the video at the same size. In the isolated installed Windows test, the native surface measured 1920 × 1080 with the dock visible and hidden. The test verified that the HWND cutout cleared on hide and returned on a WebView pointer event, Tab focused playback controls, pausing kept the dock open, Escape exited after pausing, and the bookmark was saved. Physical cursor wake over the native child was not verified because the isolated window could not obtain foreground input in the harness.
+
+TypeScript, 85 frontend unit tests, 11 browser scenarios, four Rust tests and seven installer/frozen sidecar cases passed across the fullscreen update. The 61,083,226-byte stable installer has SHA-256 `939555232e7cf2e53604d9239fdde3d1ca797b8f967ae6cc8753d4ad99af005e`. The installed version is 0.4.2 at the existing location. Library database and VLC settings fingerprints matched across the installer run, and the regular app reopened with loopback health HTTP 200.
+
+## v0.4.3 fullscreen dock corners
+
+The native window cutout uses the dock's rounded CSS geometry in device pixels. In the installed Windows build, a synthetic clip verified that video remained visible immediately outside all four curved corners and that all four straight edges cleared for the controls. Hiding the dock restored the complete 1920 × 1080 surface. Pointer events in WebView, Tab, Escape and bookmark saving passed in that same run. A direct launch from the installer extraction did not open native playback, so native acceptance is based on the installed build.
+
+TypeScript, 85 frontend tests, five Rust tests and seven installer and frozen sidecar checks passed. The 61,075,252-byte stable installer has SHA-256 `19a96ef6e8e29a890b42f681e2cbf962b87a155844409fd230601401491a2281`. The normal 0.4.3 upgrade preserved the library database and VLC settings fingerprints. The regular app reopened and returned loopback health HTTP 200.
+
+## 2026-12-07 installed VLC milestone
+
+The user confirmed that MediaMark tracks the VLC timeline, saves the last-played position, and resumes at that position in VLC from the saved entry after a MediaMark restart. This verifies the core playback loop on their installed setup. See the [resume evidence](B042_RESUME_REPORT.md) for the broader checks still open.
+
+## 2026-12-07 release verification
+
+The previous GitHub run stopped at npm dependency installation. The source-map packages request a transitive range with no matching published version. The frontend now pins the compatible 0.3.31 version already in the lockfile, and a fresh npm install from the lockfile passed in a temporary directory. The native libVLC symbol signatures are explicit and strict Clippy passes.
+
+The initial backend run passed 576 cases, including the isolated real-VLC setup, tracking and resume case. The portable native restart case requires exclusive use of the app identifier, so it was run separately with the regular app closed. These checks run on the existing Windows machine. Windows Sandbox was unavailable, so clean-machine installation and a network-disconnected run remain open.

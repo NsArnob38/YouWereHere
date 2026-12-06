@@ -1,6 +1,6 @@
 [package]
 name = "mediamark-desktop"
-version = "0.3.3"
+version = "0.4.3"
 description = "MediaMark desktop shell"
 edition = "2024"
 rust-version = "1.99"
@@ -31,4 +31,4 @@ ureq = { version = "=3.5.0", default-features = false, features = ["json"] }
 tauri-plugin-single-instance = "=2.5.5"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Threading"] }
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_LibraryLoader", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }

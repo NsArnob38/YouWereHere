@@ -7,6 +7,7 @@ import platform
 import sqlite3
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import uuid4
 
@@ -100,7 +101,14 @@ def summary(values):
     }
 
 
-def run(events=100000, session_events=200, samples=30, paced=True):
+def run(
+    events=100000,
+    session_events=200,
+    samples=30,
+    paced=True,
+    cache_capacity=128,
+    concurrent=False,
+):
     if not (
         100 <= events <= 1000000
         and 2 <= session_events <= 50000
@@ -110,7 +118,7 @@ def run(events=100000, session_events=200, samples=30, paced=True):
     # No caller-supplied root: never open the user's database or data override.
     with (
         tempfile.TemporaryDirectory(prefix="mediamark-benchmark-") as root,
-        Database(Path(root)) as db,
+        Database(Path(root), cache_capacity=cache_capacity) as db,
     ):
         intake = IntakeService(db.uow, lambda: NOW, lambda: str(uuid4()))
         device, connector = str(uuid4()), str(uuid4())
@@ -125,6 +133,12 @@ def run(events=100000, session_events=200, samples=30, paced=True):
                 ).scalar()
                 == events
             )
+        db.reductions.clear()
+        cold = {}
+        for kind in ["sessions", "progress"]:
+            started = time.perf_counter()
+            intake.page(kind, None, 50)
+            cold[kind + "_page_ms"] = round((time.perf_counter() - started) * 1000, 3)
         timings = {"write": [], "sessions_page": [], "progress_page": []}
         write_starts = []
         for index in range(samples + 5):
@@ -148,8 +162,52 @@ def run(events=100000, session_events=200, samples=30, paced=True):
                 action()
                 if index >= 5:
                     timings[name].append((time.perf_counter() - started) * 1000)
+        concurrent_result = None
+        expected_sequence = sequence + samples + 4
+        if concurrent:
+
+            def writer():
+                values = []
+                for index in range(samples + 5):
+                    deadline = time.perf_counter() + 0.2
+                    dto = observation(
+                        device, connector, session, key, expected_sequence + 1 + index
+                    )
+                    started = time.perf_counter()
+                    intake.accept(dto, device, connector)
+                    if index >= 5:
+                        values.append((time.perf_counter() - started) * 1000)
+                    time.sleep(max(0, deadline - time.perf_counter()))
+                return summary(values)
+
+            def reader():
+                values = []
+                for index in range(samples + 5):
+                    deadline = time.perf_counter() + 0.2
+                    started = time.perf_counter()
+                    intake.page("sessions", None, 50)
+                    if index >= 5:
+                        values.append((time.perf_counter() - started) * 1000)
+                    time.sleep(max(0, deadline - time.perf_counter()))
+                return summary(values)
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                writing, reading = pool.submit(writer), pool.submit(reader)
+                concurrent_result = {
+                    "write": writing.result(),
+                    "sessions_page": reading.result(),
+                    "requested_rate_each_hz": 5,
+                    "mode": "short concurrent writer and reader",
+                }
+            expected_sequence += samples + 5
         position = intake.page("sessions", None, 1)["items"][0]["position_ms"]
-        assert position == (sequence + samples + 4) * 200
+        assert position == expected_sequence * 200
+        before = intake.page("sessions", None, 50), intake.page("progress", None, 50)
+        intake.replay()
+        assert before == (
+            intake.page("sessions", None, 50),
+            intake.page("progress", None, 50),
+        )
         with db.engine.connect() as connection:
             assert connection.exec_driver_sql("PRAGMA integrity_check").scalar() == "ok"
         result = {name: summary(values) for name, values in timings.items()}
@@ -161,6 +219,11 @@ def run(events=100000, session_events=200, samples=30, paced=True):
                 "sqlite": sqlite3.sqlite_version,
             },
             "seeded_events": events,
+            "cache_capacity": cache_capacity,
+            "retained_cache_entries": len(db.reductions.values),
+            "cold_read_ms": cold,
+            "concurrent": concurrent_result,
+            "forced_replay_equal": True,
             "events_per_session": session_events,
             "requested_write_hz": 5 if paced else None,
             "achieved_write_hz": round(
@@ -185,5 +248,18 @@ if __name__ == "__main__":
     parser.add_argument("--events", type=int, default=100000)
     parser.add_argument("--session-events", type=int, default=200)
     parser.add_argument("--samples", type=int, default=30)
+    parser.add_argument("--cache-capacity", type=int, default=128)
+    parser.add_argument("--concurrent", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(run(args.events, args.session_events, args.samples), indent=2))
+    print(
+        json.dumps(
+            run(
+                args.events,
+                args.session_events,
+                args.samples,
+                cache_capacity=args.cache_capacity,
+                concurrent=args.concurrent,
+            ),
+            indent=2,
+        )
+    )

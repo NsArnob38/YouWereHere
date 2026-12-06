@@ -16,4 +16,4 @@ commands.allow = ["restart_sidecar"]
 [[permission]]
 identifier = "allow-local-media"
 description = "Explicit media picker and backend-validated imported-file playback scope only."
-commands.allow = ["select_media_files", "select_media_folder", "prepare_media_file"]
+commands.allow = ["select_media_files", "select_media_folder", "prepare_media_file", "native_player_available", "native_pointer_activity", "native_player"]

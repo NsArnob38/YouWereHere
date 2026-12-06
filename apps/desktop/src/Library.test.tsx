@@ -18,6 +18,7 @@ it("shows truthful empty catalog and saves an offline title", async () => {
   await waitFor(() => expect(saveCatalog).toHaveBeenCalledWith(connection, "media-items",
     { kind: "series", canonical_title: "Synthetic title", release_year: null }, undefined));
   expect(await screen.findByText("Saved locally.")).toBeInTheDocument();
+  expect(screen.getByText("Manage catalog and source matches")).toHaveFocus();
 });
 
 it("shows a sanitized failure without pretending the title was saved", async () => {
@@ -26,7 +27,9 @@ it("shows a sanitized failure without pretending the title was saved", async () 
   fireEvent.click(screen.getByText("Manage catalog and source matches"));
   fireEvent.change(screen.getByLabelText("Title name"), { target: { value: "Synthetic title" } });
   fireEvent.click(screen.getByRole("button", { name: "Add title" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Could not save");
+  expect(await screen.findByText(/Could not save/)).toHaveAttribute("role", "alert");
+  expect(screen.getByLabelText("Title name")).toHaveFocus();
+  expect(screen.getByLabelText("Title name")).toHaveValue("Synthetic title");
   expect(screen.queryByText("Saved locally.")).not.toBeInTheDocument();
   expect(screen.queryByText(/private-path/)).not.toBeInTheDocument();
 });
@@ -53,4 +56,19 @@ it("keeps edit controls accessible and submits the existing identity", async () 
   fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(saveCatalog).toHaveBeenCalledWith(connection, "media-items",
     { kind: "series", canonical_title: "New title", release_year: null }, "series"));
+});
+
+it("returns to the originating Edit button when cancelling", async () => {
+  vi.mocked(getCatalog).mockImplementation(async (_connection, kind) => ({ items:
+    kind === "media-items" ? [{ id: "series", kind: "series", canonical_title: "Old title" }] : [], next_cursor: null }));
+  render(<Library connection={connection} />);
+  fireEvent.click(screen.getByText("Manage catalog and source matches"));
+  const edit = await screen.findByRole("button", { name: "Edit Old title" });
+  fireEvent.click(edit);
+  const cancel = screen.getByRole("button", { name: "Cancel edit" });
+  cancel.focus();
+  fireEvent.click(cancel);
+  expect(edit).toHaveFocus();
+  expect(screen.getByText("Edit cancelled.")).toBeInTheDocument();
+  expect(saveCatalog).not.toHaveBeenCalled();
 });

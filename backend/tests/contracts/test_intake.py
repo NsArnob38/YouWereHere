@@ -128,7 +128,7 @@ def test_concurrent_identical_retries(setup):
 def test_intake_reuses_current_projection_but_late_old_session_reduces_selected_history(
     setup, monkeypatch
 ):
-    _, intake = setup
+    db, intake = setup
     reads = []
     original = SqlAlchemyPlaybackRepository.events
 
@@ -149,6 +149,7 @@ def test_intake_reuses_current_projection_but_late_old_session_reduces_selected_
     before = intake.page("progress", None, 50)
     assert before["items"][0]["updated_at"] == "2026-10-28T12:00:01.000Z"
     reads.clear()
+    db.reductions.clear()  # Exercise the cold selected-session fallback explicitly.
     intake.clock = lambda: "2026-10-28T12:00:02.000Z"
     send(intake, REFERENCE[1])
     assert reads == [REFERENCE[0]["session_id"], latest]
