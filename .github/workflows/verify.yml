@@ -72,15 +72,15 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run test:e2e --prefix apps/desktop
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Native lint, single installer and test-only portable staging
+      - name: Single installer, native lint and test-only portable staging
         shell: pwsh
         run: |
           . .\scripts\Use-ProjectRust.ps1
           cargo fmt --manifest-path apps/desktop/src-tauri/Cargo.toml -- --check
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --all-targets --features test-fixtures -- -D warnings
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           .\scripts\Package-Desktop.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --all-targets --features test-fixtures -- -D warnings
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           .\scripts\Stage-Portable.ps1
       - name: Full Python and Rust integration suites
