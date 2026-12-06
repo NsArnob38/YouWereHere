@@ -2,6 +2,9 @@
 [CmdletBinding()]
 param([switch]$ArchiveOnly)
 $ErrorActionPreference = 'Stop'
+# Tauri can launch Windows PowerShell from a PowerShell 7 CI environment.
+# Load the utility module for the actual host rather than the inherited search path.
+Import-Module (Join-Path $PSHOME 'Modules/Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1') -ErrorAction Stop
 $mediaMarkRepo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $mediaMarkCache = Join-Path $mediaMarkRepo 'runtime/libvlc'
 $mediaMarkArchive = Join-Path $mediaMarkCache 'vlc-3.0.23-win64.zip'
