@@ -266,6 +266,6 @@ The user confirmed that MediaMark tracks the VLC timeline, saves the last-played
 
 ## 2026-12-07 release verification
 
-The previous GitHub run stopped at npm dependency installation. The source-map packages request a transitive range with no matching published version. The frontend now pins the compatible 0.3.31 version already in the lockfile, and a fresh npm install from the lockfile passed in a temporary directory. The native libVLC symbol signatures are explicit and strict Clippy passes.
+GitHub exposed two source-map dependency problems: an unavailable trace-mapping version range and an unpublished gen-mapping tarball URL in the lockfile. The frontend pins the published trace-mapping 0.3.31 and gen-mapping 0.3.13 releases. The native libVLC symbol signatures are explicit and strict Clippy passes.
 
 The initial backend run passed 576 cases, including the isolated real-VLC setup, tracking and resume case. The portable native restart case requires exclusive use of the app identifier, so it was run separately with the regular app closed. These checks run on the existing Windows machine. Windows Sandbox was unavailable, so clean-machine installation and a network-disconnected run remain open.

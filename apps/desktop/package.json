@@ -29,6 +29,7 @@
     "hls.js": "1.7.4"
   },
   "overrides": {
+    "@jridgewell/gen-mapping": "0.3.13",
     "@jridgewell/trace-mapping": "0.3.31"
   },
   "devDependencies": {
