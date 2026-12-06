@@ -52,6 +52,18 @@ jobs:
       - name: Frontend checks and real HTTP browser rehearsal
         shell: pwsh
         run: |
+          $vlcArchive = & .\scripts\Stage-LibVlc.ps1 -ArchiveOnly
+          $vlcFixture = Join-Path $env:RUNNER_TEMP 'mediamark-vlc-fixture'
+          Expand-Archive -LiteralPath $vlcArchive -DestinationPath $vlcFixture
+          $videoLan = Join-Path $env:ProgramFiles 'VideoLAN'
+          $vlcDirectory = Join-Path $videoLan 'VLC'
+          if (!(Test-Path -LiteralPath (Join-Path $vlcDirectory 'vlc.exe') -PathType Leaf)) {
+            New-Item -ItemType Directory -Path $videoLan -Force | Out-Null
+            Move-Item -LiteralPath (Join-Path $vlcFixture 'vlc-3.0.23') -Destination $vlcDirectory
+          }
+          if (!(Test-Path -LiteralPath (Join-Path $vlcDirectory 'vlc.exe') -PathType Leaf)) {
+            throw 'VLC test executable is missing.'
+          }
           npm run build --prefix apps/desktop
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm test --prefix apps/desktop

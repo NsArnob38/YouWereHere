@@ -6,7 +6,6 @@ import time
 import wave
 from dataclasses import replace
 from datetime import UTC, datetime
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -16,11 +15,11 @@ from mediamark.connectors.vlc.preferences import VlcPreferences, vlc_running
 from mediamark.connectors.vlc.transport import VlcTransport
 from mediamark.connectors.vlc.worker import VlcConnection
 from mediamark.db.database import Database
+from mediamark.domain.playback import PlaybackError
 from mediamark.ingestion.service import IntakeService
+from mediamark.local_media.compatibility import vlc_executable
 from mediamark.local_media.contracts import ImportFiles, ObservationBody
 from mediamark.local_media.service import LocalMediaService
-
-VLC = Path("C:/Program Files (x86)/VideoLAN/VLC/vlc.exe")
 
 
 def wait_for(predicate):
@@ -32,11 +31,14 @@ def wait_for(predicate):
     assert predicate(), "isolated_vlc_observation_timeout"
 
 
-@pytest.mark.skipif(
-    sys.platform != "win32" or not VLC.is_file(), reason="VLC Windows installation required"
-)
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows VLC integration")
 def test_normal_launch_reconnect_and_mediamark_restart(tmp_path):
     import socket
+
+    try:
+        vlc = vlc_executable()
+    except PlaybackError:
+        pytest.skip("VLC Windows installation required")
 
     with socket.socket() as reservation:
         reservation.bind(("127.0.0.1", 0))
@@ -71,7 +73,7 @@ def test_normal_launch_reconnect_and_mediamark_restart(tmp_path):
         # No HTTP flags or secret arguments: settings come from isolated vlcrc.
         return subprocess.Popen(
             [
-                str(VLC),
+                str(vlc),
                 "--config",
                 str(config),
                 "--intf=dummy",

@@ -1,4 +1,6 @@
 # Stage the VideoLAN runtime for the single Windows installer.
+[CmdletBinding()]
+param([switch]$ArchiveOnly)
 $ErrorActionPreference = 'Stop'
 $mediaMarkRepo = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))
 $mediaMarkCache = Join-Path $mediaMarkRepo 'runtime/libvlc'
@@ -20,6 +22,10 @@ if (!(Test-Path -LiteralPath $mediaMarkArchive)) {
 }
 if ((Get-FileHash -LiteralPath $mediaMarkArchive).Hash -ne $mediaMarkHash) {
     throw 'Cached VideoLAN archive failed validation.'
+}
+if ($ArchiveOnly) {
+    Write-Output $mediaMarkArchive
+    return
 }
 
 $mediaMarkDestination = Join-Path $mediaMarkRepo 'apps/desktop/src-tauri/binaries/libvlc'
