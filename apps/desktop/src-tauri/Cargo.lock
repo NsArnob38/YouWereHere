@@ -2007,7 +2007,7 @@ dependencies = [
 
 [[package]]
 name = "mediamark-desktop"
-version = "0.4.3"
+version = "0.4.14"
 dependencies = [
  "getrandom 0.4.3",
  "rfd",

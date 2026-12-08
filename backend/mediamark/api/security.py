@@ -15,6 +15,7 @@ from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 ALLOWED_ORIGINS = frozenset({"http://127.0.0.1:1420", "http://tauri.localhost"})
+YOUTUBE_TITLE_HEADER = b"x-mediamark-youtube-title"
 logger = logging.getLogger("mediamark.api")
 
 
@@ -76,11 +77,16 @@ def error_response(status: int, code: str, message: str, correlation_id: str) ->
 
 class SecurityMiddleware:
     def __init__(
-        self, app: ASGIApp, policy: SecurityPolicy, clock: Callable[[], float] = time.monotonic
+        self,
+        app: ASGIApp,
+        policy: SecurityPolicy,
+        clock: Callable[[], float] = time.monotonic,
+        browser_writer: Callable[[], tuple[str, Credential] | None] | None = None,
     ):
         self.app = app
         self.policy = policy
         self.limiter = TokenBucket(policy, clock)
+        self.browser_writer = browser_writer
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send):
         if scope["type"] == "websocket":
@@ -138,7 +144,14 @@ class SecurityMiddleware:
         values: dict[bytes, list[bytes]] = {}
         for key, value in headers:
             values.setdefault(key.lower(), []).append(value)
-        for key in (b"host", b"origin", b"authorization", b"content-length", b"transfer-encoding"):
+        for key in (
+            b"host",
+            b"origin",
+            b"authorization",
+            b"content-length",
+            b"transfer-encoding",
+            YOUTUBE_TITLE_HEADER,
+        ):
             if len(values.get(key, [])) > 1:
                 await reject(
                     400, "ambiguous_headers", "Duplicate security headers are not allowed."
@@ -152,13 +165,30 @@ class SecurityMiddleware:
             await reject(403, "client_denied", "Only local clients are allowed.")
             return
         origins = values.get(b"origin")
+        credential = self.policy.credential
+        writer = self.browser_writer() if self.browser_writer else None
         if origins is not None:
-            if origins != [self.policy.origin.encode("ascii")]:
+            if origins == [self.policy.origin.encode("ascii")]:
+                cors_origin = self.policy.origin
+            elif (
+                writer
+                and origins == [writer[0].encode("ascii")]
+                and scope["path"] == "/api/v1/playback-events"
+                and scope["method"] in {"POST", "OPTIONS"}
+            ):
+                cors_origin, credential = writer
+            else:
                 await reject(403, "origin_denied", "Request origin is not allowed.")
                 return
-            cors_origin = self.policy.origin
+        browser_event = credential is not self.policy.credential
+        if YOUTUBE_TITLE_HEADER in values and not browser_event:
+            await reject(403, "scope_denied", "This metadata requires an approved browser writer.")
+            return
 
         if scope["method"] == "OPTIONS":
+            allowed_headers = [b"authorization", b"content-type"]
+            if browser_event:
+                allowed_headers.append(YOUTUBE_TITLE_HEADER)
             if (
                 values.get(b"content-length") not in (None, [b"0"])
                 or b"transfer-encoding" in values
@@ -186,6 +216,10 @@ class SecurityMiddleware:
                 "/api/v1/connectors/vlc/automatic/setup",
                 "/api/v1/connectors/vlc/automatic/start",
                 "/api/v1/connectors/vlc/automatic/forget",
+                "/api/v1/connectors/youtube/approve",
+                "/api/v1/connectors/youtube/remember",
+                "/api/v1/connectors/youtube/connect",
+                "/api/v1/connectors/youtube/disconnect",
             }:
                 allowed_method = b"POST"
             requested_headers = values.get(b"access-control-request-headers", [b""])
@@ -200,6 +234,7 @@ class SecurityMiddleware:
                 or re.fullmatch(
                     r"/api/v1/local-playback/[0-9a-f-]{36}/(observations|close)", scope["path"]
                 )
+                or re.fullmatch(r"/api/v1/local-playback/from-history/[0-9a-f-]{36}", scope["path"])
             ):
                 allowed_method = b"POST"
             if len(requested_headers) != 1:
@@ -211,11 +246,7 @@ class SecurityMiddleware:
             if (
                 not cors_origin
                 or requested_methods != [allowed_method]
-                or not requested
-                <= {
-                    b"authorization",
-                    b"content-type",
-                }
+                or not requested <= set(allowed_headers)
             ):
                 await reject(403, "preflight_denied", "Preflight request is not allowed.")
                 return
@@ -224,7 +255,7 @@ class SecurityMiddleware:
                 status_code=204,
                 headers={
                     "Access-Control-Allow-Methods": allowed_method.decode("ascii"),
-                    "Access-Control-Allow-Headers": "authorization, content-type",
+                    "Access-Control-Allow-Headers": b", ".join(allowed_headers).decode("ascii"),
                     "Access-Control-Max-Age": "60",
                 },
             )(scope, receive, guarded_send)
@@ -237,15 +268,12 @@ class SecurityMiddleware:
             valid = (
                 scheme.lower() == b"bearer"
                 and separator
-                and hmac.compare_digest(token, self.policy.credential.token.encode("ascii"))
+                and hmac.compare_digest(token, credential.token.encode("ascii"))
             )
             if not valid:
                 await reject(401, "unauthorized", "A valid runtime credential is required.")
                 return
-            if (
-                scope["path"] == "/api/v1/ready"
-                and "status:read" not in self.policy.credential.scopes
-            ):
+            if scope["path"] == "/api/v1/ready" and "status:read" not in credential.scopes:
                 await reject(403, "scope_denied", "Credential lacks the required scope.")
                 return
             required = {
@@ -255,7 +283,9 @@ class SecurityMiddleware:
             }.get(scope["path"])
             if re.fullmatch(r"/api/v1/sessions/[^/]+/resume", scope["path"]):
                 required = "playback:control"
-            if scope["path"] == "/api/v1/connectors":
+            if scope["path"] in {"/api/v1/connectors", "/api/v1/connectors/youtube"}:
+                required = "media:read"
+            elif scope["path"].startswith("/api/v1/youtube/thumbnails/"):
                 required = "media:read"
             elif scope["path"].startswith("/api/v1/connectors/"):
                 required = "connectors:write"
@@ -277,9 +307,10 @@ class SecurityMiddleware:
                 required = "playback:control"
             elif scope["path"].startswith(("/api/v1/local-media/", "/api/v1/local-playback/")):
                 required = "local:play"
-            if required and required not in self.policy.credential.scopes:
+            if required and required not in credential.scopes:
                 await reject(403, "scope_denied", "Credential lacks the required scope.")
                 return
+        scope["state"]["credential"] = credential
         if scope["path"] in {"/health", "/api/v1/ready"} and scope.get("query_string"):
             await reject(400, "query_not_supported", "This endpoint accepts no query parameters.")
             return

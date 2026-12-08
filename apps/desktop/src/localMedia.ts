@@ -86,6 +86,15 @@ export async function importLocal(connection: ApiConnection, body: object): Prom
   await apiGet(connection, "/api/v1/local-media/import", AbortSignal.timeout(15000), "POST", body);
 }
 
+export async function localFromHistory(connection: ApiConnection, session: string, signal: AbortSignal): Promise<LocalItem> {
+  const item = await apiGet(connection, `/api/v1/local-playback/from-history/${encodeURIComponent(session)}`, signal, "POST");
+  if (!item || typeof item !== "object" || !("id" in item) || typeof item.id !== "string" ||
+      !("title" in item) || typeof item.title !== "string" || !("kind" in item) || typeof item.kind !== "string" ||
+      !("position_ms" in item) || typeof item.position_ms !== "number" ||
+      !Number.isSafeInteger(item.position_ms) || item.position_ms < 0) throw new Error("Invalid history playback item");
+  return item as LocalItem;
+}
+
 export async function mediaUrl(asset: string): Promise<string> {
   return convertFileSrc(await invoke<string>("prepare_media_file", { asset }));
 }

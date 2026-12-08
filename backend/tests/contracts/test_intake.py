@@ -230,6 +230,87 @@ def test_completion_history_and_session_cursor(setup):
     assert second["next_cursor"] is None
 
 
+def test_history_filters_before_paging_by_session_date_and_keeps_default_order(setup):
+    _, intake = setup
+    sessions = {}
+    for label, source, occurred_at in (
+        ("first", "vlc", "2026-12-08T10:00:00.000Z"),
+        ("tie", "mediamark", "2026-12-08T10:00:00.000Z"),
+        ("youtube", "youtube", "2026-12-08T11:00:00.000Z"),
+        ("backfill", "vlc", "2026-12-07T12:00:00.000Z"),
+    ):
+        connector = str(uuid4())
+        intake.provision(DEVICE, connector, source)
+        event = PlaybackEventV1.model_validate(
+            REFERENCE[0]
+            | {
+                "session_id": str(uuid4()),
+                "event_id": str(uuid4()),
+                "connector_instance_id": connector,
+                "source": source,
+                "source_item_key": label if source != "youtube" else "Fixture0001",
+                "occurred_at": occurred_at,
+            }
+        )
+        sessions[label] = event.session_id
+        intake.accept(
+            event,
+            DEVICE,
+            connector,
+            source_path=r"D:\Example\Season 2\Episode.mkv" if source != "youtube" else None,
+        )
+    first = intake.page("sessions", None, 1, history="local")
+    assert first["items"][0]["id"] == sessions["tie"]
+    assert first["items"][0]["file_path"] == r"D:\Example\Season 2\Episode.mkv"
+    tail = intake.page("sessions", first["next_cursor"], 5, history="local")
+    assert [row["id"] for row in tail["items"]] == [sessions["first"], sessions["backfill"]]
+    with pytest.raises(PlaybackError, match="invalid_cursor"):
+        intake.page("sessions", first["next_cursor"], 5, history="all")
+    assert intake.page("sessions", None, 1, history="all")["items"][0]["id"] == sessions["youtube"]
+    assert [row["id"] for row in intake.page("sessions", None, 5, history="youtube")["items"]] == [
+        sessions["youtube"]
+    ]
+    assert intake.page("sessions", None, 1)["items"][0]["id"] == sessions["backfill"]
+
+
+def test_youtube_history_has_one_bookmark_per_video_across_connections(setup):
+    _, intake = setup
+    sessions = []
+    for video, position in (
+        ("Fixture0001", 85000),
+        ("Fixture0002", 41000),
+        ("Fixture0001", 11000),
+        ("Fixture0001", None),
+    ):
+        connector = str(uuid4())
+        intake.provision(DEVICE, connector, "youtube")
+        event = PlaybackEventV1.model_validate(
+            REFERENCE[0]
+            | {
+                "session_id": str(uuid4()),
+                "event_id": str(uuid4()),
+                "connector_instance_id": connector,
+                "source": "youtube",
+                "source_item_key": video,
+                "position_ms": position,
+            }
+        )
+        intake.accept(event, DEVICE, connector)
+        sessions.append(event.session_id)
+    page = intake.page("sessions", None, 1, history="youtube")
+    row = page["items"][0]
+    assert (row["id"], row["youtube_video_id"], row["position_ms"]) == (
+        sessions[3],
+        "Fixture0001",
+        11000,
+    )
+    assert row["history_key"] == "youtube:Fixture0001"
+    tail = intake.page("sessions", page["next_cursor"], 1, history="youtube")
+    assert [(row["id"], row["position_ms"]) for row in tail["items"]] == [(sessions[1], 41000)]
+    assert tail["next_cursor"] is None
+    assert len(intake.page("sessions", None, 5)["items"]) == 4
+
+
 def test_http_intake_read_scopes_redaction_and_queries(setup):
     db, intake = setup
 

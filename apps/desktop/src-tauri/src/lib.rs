@@ -4,6 +4,7 @@ mod job;
 mod media;
 mod native_player;
 pub mod supervisor;
+mod youtube;
 
 use serde::Serialize;
 use std::path::PathBuf;
@@ -188,7 +189,8 @@ pub fn run() {
             media::prepare_media_file,
             native_player::native_player_available,
             native_player::native_pointer_activity,
-            native_player::native_player
+            native_player::native_player,
+            youtube::open_youtube_bookmark
         ])
         .on_page_load(move |webview, payload| {
             if webview.label() != "main"

@@ -10,6 +10,18 @@ Existing library, progress and VLC opt-in use the same application data director
 
 Updates use the same installer/installation with increasing release versions. Close MediaMark before updating. Old `runtime/portable` previews are development artifacts; stop using those shortcuts. They are not deleted while a copy may be running.
 
+## YouTube preview
+
+MediaMark includes **MediaMark for YouTube** in the `youtube-extension` folder next to the installed executable. MediaMark uses that installed folder to identify the bundled extension automatically.
+
+1. Open `chrome://extensions`. If the installed extension is already loaded, press **Reload** on its card. Otherwise enable **Developer mode**, select **Load unpacked**, and choose the installed app’s `youtube-extension` folder. Refresh any YouTube tabs that were already open.
+2. On first setup, open the MediaMark extension popup, select **Enable automatic tracking** and grant Chrome access to YouTube and the local MediaMark service.
+3. Open MediaMark. The popup shows **Connected to MediaMark** when the desktop is ready. Chrome remembers the grant and the tracking setting in your profile, including after browser restarts. Grant permission again only if Chrome no longer has it.
+
+With both apps open, watch a regular YouTube video. MediaMark saves the position when you pause or seek and periodically while you watch. **Resume on YouTube** in **History** or **Saved progress** opens the saved video in your default browser at the bookmarked second. Existing bookmarks also get thumbnails when their cards are visible. MediaMark fetches available images from YouTube and stores them in a local cache for offline viewing. [Thumbnail design](../decisions/ADR-034-youtube-thumbnails.md)
+
+Use **Pause automatic tracking** in Chrome to pause observation. **Disconnect YouTube extension** in MediaMark revokes access across restarts. **Allow Chrome connection** restores it. If you loaded the extension from a different folder, use **Connect another unpacked copy** in MediaMark. [YouTube setup design](../decisions/ADR-033-bundled-chrome-connection.md)
+
 This local build requires the existing WebView2 Runtime and does not download it during installation. Payload/runtime tests pass; actual wizard/repair/installed-window, signing and clean-machine tests remain open. Nothing was installed automatically over the user's running app.
 
 ## Developer packaging

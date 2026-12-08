@@ -1,11 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "MediaMark",
-  "version": "0.4.3",
+  "version": "0.4.14",
   "identifier": "io.mediamark.desktop",
   "build": {
-    "beforeDevCommand": "npm run sidecar:build && powershell.exe -NoProfile -File ../../scripts/Stage-LibVlc.ps1 && npm run dev",
-    "beforeBuildCommand": "npm run sidecar:build && powershell.exe -NoProfile -File ../../scripts/Stage-LibVlc.ps1 && npm run build",
+    "beforeDevCommand": "npm run sidecar:build && powershell.exe -NoProfile -File ../../scripts/Stage-LibVlc.ps1 && node ../browser-extension/build.mjs && npm run dev",
+    "beforeBuildCommand": "npm run sidecar:build && powershell.exe -NoProfile -File ../../scripts/Stage-LibVlc.ps1 && node ../browser-extension/build.mjs && npm run build",
     "devUrl": "http://127.0.0.1:1420",
     "frontendDist": "../dist"
   },
@@ -26,8 +26,8 @@
         "enable": true,
         "scope": []
       },
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self' blob: asset: http://asset.localhost; connect-src ipc: http://ipc.localhost http://127.0.0.1:*; object-src 'none'; base-uri 'none'; frame-src 'none'",
-      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; media-src 'self' blob: asset: http://asset.localhost; connect-src ipc: http://ipc.localhost http://127.0.0.1:* http://127.0.0.1:1420 ws://127.0.0.1:1420; object-src 'none'; base-uri 'none'; frame-src 'none'"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; media-src 'self' blob: asset: http://asset.localhost; connect-src ipc: http://ipc.localhost http://127.0.0.1:*; object-src 'none'; base-uri 'none'; frame-src 'none'",
+      "devCsp": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob: asset: http://asset.localhost; connect-src ipc: http://ipc.localhost http://127.0.0.1:* http://127.0.0.1:1420 ws://127.0.0.1:1420; object-src 'none'; base-uri 'none'; frame-src 'none'"
     }
   },
   "bundle": {
@@ -52,7 +52,15 @@
     "resources": {
       "binaries/_internal/": "_internal/",
       "binaries/libvlc/": "libvlc/",
-      "licenses/": "licenses/"
+      "licenses/": "licenses/",
+      "../../browser-extension/dist/manifest.json": "youtube-extension/manifest.json",
+      "../../browser-extension/dist/popup.html": "youtube-extension/popup.html",
+      "../../browser-extension/dist/popup.css": "youtube-extension/popup.css",
+      "../../browser-extension/dist/popup.js": "youtube-extension/popup.js",
+      "../../browser-extension/dist/observer.js": "youtube-extension/observer.js",
+      "../../browser-extension/dist/auto-start.js": "youtube-extension/auto-start.js",
+      "../../browser-extension/dist/pairing-worker.js": "youtube-extension/pairing-worker.js",
+      "../../browser-extension/dist/loopback-writer.js": "youtube-extension/loopback-writer.js"
     },
     "icon": []
   }

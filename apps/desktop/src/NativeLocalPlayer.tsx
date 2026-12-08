@@ -10,6 +10,7 @@ type Props = ComponentProps<typeof LocalPlayer>;
 type Snapshot = {
   position_ms: number; duration_ms: number; state: number; rate: number; seekable: boolean;
   displayed_frames: number; played_audio_buffers: number;
+  subtitle_track: number; subtitle_tracks: { id: number; name: string }[];
 };
 type NativeAction =
   | { kind: "open"; asset: string }
@@ -18,6 +19,8 @@ type NativeAction =
   | { kind: "seek"; position_ms: number }
   | { kind: "rate"; rate: number }
   | { kind: "volume"; volume: number }
+  | { kind: "add_subtitle" }
+  | { kind: "select_subtitle"; track: number }
   | { kind: "fullscreen"; enabled: boolean }
   | { kind: "play" | "pause" | "snapshot" | "close" };
 
@@ -418,6 +421,9 @@ function NativeLocalPlayer({ connection, item, done, onSelect, fallback }: Props
     } else return;
     event.preventDefault();
   };
+  const subtitleTracks = snapshot?.subtitle_tracks ?? [];
+  const selectedSubtitle = snapshot?.subtitle_track ?? -1;
+  const subtitleTrack = subtitleTracks.some(track => track.id === selectedSubtitle) ? selectedSubtitle : -1;
   const position = Math.max(0, snapshot?.position_ms ?? item.position_ms);
   const duration = Math.max(0, snapshot?.duration_ms ?? 0);
   const progress = duration > 0 ? (draft ?? position) / duration * 100 : 0;
@@ -451,6 +457,29 @@ function NativeLocalPlayer({ connection, item, done, onSelect, fallback }: Props
             <button className="dock-icon" disabled={busy || !snapshot?.seekable} title="Forward 10 seconds" aria-label="Forward 10 seconds" onClick={() => jump(10000, true)}><Icon name="skip-forward" /></button>
           </div>
           <div className="player-tool-group dock-secondary">
+            <button className="dock-icon" title="Add subtitles (.srt or .vtt)" aria-label="Add subtitles"
+              disabled={busy || !opened} onClick={() => void operation(async life => {
+                const value = await command(life.id, { kind: "add_subtitle" });
+                if (!value || !life.active) return;
+                setSnapshot(current => current ? value : current);
+                setMessage(value.state === PLAYING || value.state === PAUSED
+                  ? "Subtitle file added." : "Subtitle file added. Press Play to see it.");
+              }, "Could not add subtitles. Choose a local UTF-8 SRT or VTT file under 1 MiB.")}>
+              <Icon name="captions" />
+            </button>
+            {subtitleTracks.length > 0 && <label className="dock-setting dock-subtitle-track">
+              <select aria-label="Subtitle track" value={subtitleTrack} disabled={busy}
+                onChange={event => {
+                  const track = Number(event.currentTarget.value);
+                  void operation(async life => {
+                    const value = await command(life.id, { kind: "select_subtitle", track });
+                    if (life.active && value) setSnapshot(value);
+                  }, "Could not switch subtitle tracks.");
+                }}>
+                <option value={-1}>Subtitles off</option>
+                {subtitleTracks.map(track => <option key={track.id} value={track.id}>{track.name}</option>)}
+              </select>
+            </label>}
             <label className="dock-setting"><Icon name="speed" /><select aria-label="Playback speed" disabled={busy || !snapshot} value={snapshot?.rate ?? 1}
               onChange={event => {
                 const rate = Number(event.target.value);

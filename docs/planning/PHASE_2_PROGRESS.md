@@ -269,3 +269,15 @@ The user confirmed that MediaMark tracks the VLC timeline, saves the last-played
 GitHub exposed two source-map dependency problems: an unavailable trace-mapping version range and an unpublished gen-mapping tarball URL in the lockfile. The frontend pins the published trace-mapping 0.3.31 and gen-mapping 0.3.13 releases. The native libVLC symbol signatures are explicit and strict Clippy passes.
 
 The initial backend run passed 576 cases, including the isolated real-VLC setup, tracking and resume case. The portable native restart case requires exclusive use of the app identifier, so it was run separately with the regular app closed. These checks run on the existing Windows machine. Windows Sandbox was unavailable, so clean-machine installation and a network-disconnected run remain open.
+
+## 2026-12-08 consolidated playback history
+
+MediaMark v0.4.13 groups Home recent activity and History by exact local file or YouTube video before pagination. The latest bookmark replaces the prior position, including backward seeks and rewatches. Local bookmarks are shared between VLC and MediaMark. See [ADR-037](../decisions/ADR-037-one-history-item-per-media.md).
+
+Validation passed in 401 backend unit and contract cases, 94 frontend unit cases, nine focused browser cases, an isolated real-VLC round trip, and a read-only extraction and smoke test of the Windows installer. The installer was built at dist/MediaMark-Setup.exe. The existing installed app and personal library were untouched.
+
+## 2026-12-08 native subtitle selection
+
+MediaMark v0.4.14 adds a subtitle picker and track selector to the native playback dock, including fullscreen. Local SRT and VTT tracks apply to the current playback session. See [ADR-038](../decisions/ADR-038-native-player-subtitles.md).
+
+TypeScript, 95 frontend unit tests, nine Rust tests including the isolated libVLC subtitle test, two focused browser tests, strict Clippy and the read-only installer smoke test passed. An isolated libVLC frame-capture check also detected rendered caption pixels on generated video. The stable Windows installer was built and verified. The installed user copy was untouched.

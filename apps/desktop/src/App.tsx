@@ -36,6 +36,10 @@ export function App() {
   }, [page, playing]);
   const navigate = (next: Page) => { setSearchRequest(0); if (next === page) { window.scrollTo(0, 0); focusHeading(); } else { focusPage.current = true; setPage(next); } };
   const openLibrary = () => { searchOwner.current = connection; focusPage.current = !connection; setPage("library"); setSearchRequest(n => n + 1); };
+  const playFromHistory = (item: LocalItem) => {
+    window.scrollTo(0, 0);
+    setPlaying(current => current ?? item);
+  };
   return <div className="app-shell">
     <a href="#main-content" className="skip-link">Skip to content</a>
     <aside className="sidebar">
@@ -56,7 +60,7 @@ export function App() {
         {playing && connection && <LocalPlayerHost key={playing.id} connection={connection} item={playing} done={() => setPlaying(null)} onSelect={setPlaying} />}
         {page === "library" ? connection ? <Library connection={connection} onPlay={setPlaying} playerActive={playing !== null} searchRequest={connection === searchOwner.current ? searchRequest : 0} /> : <ServicePlaceholder />
           : page === "connections" ? connection ? <Connections connection={connection} /> : <ServicePlaceholder />
-            : <Dashboard key={page} connection={connection} view={page === "history" ? "history" : page === "progress" ? "progress" : "home"} onLibrary={openLibrary} onConnections={() => navigate("connections")} />}
+            : <Dashboard key={page} connection={connection} view={page === "history" ? "history" : page === "progress" ? "progress" : "home"} onLibrary={openLibrary} onConnections={() => navigate("connections")} onPlay={playFromHistory} playerActive={playing !== null} />}
         <footer className="workspace-footer"><span>Made for your next chapter.</span><span><Icon name="shield" /> Stored on this device</span></footer>
       </main>
     </div>

@@ -57,15 +57,15 @@ export class LocalApiError extends Error {
   constructor(public readonly code: string) { super("Local API request failed"); }
 }
 
-export async function apiGet(connection: ApiConnection, path: string, signal: AbortSignal,
-  method: "GET" | "POST" | "PUT" = "GET", body?: object): Promise<unknown> {
+async function localRequest(connection: ApiConnection, path: string, signal: AbortSignal,
+  method: "GET" | "POST" | "PUT" = "GET", body?: object): Promise<Response> {
   const url = new URL(connection.base_url);
   if (
     url.protocol !== "http:" || url.hostname !== "127.0.0.1" || !url.port ||
     url.username || url.password || url.pathname !== "/" || url.search || url.hash ||
     !/^[0-9a-f]{64}$/.test(connection.token)
   ) throw new Error("Invalid local API connection");
-  const response = await fetch(`${url.origin}${path}`, {
+  return fetch(`${url.origin}${path}`, {
     method,
     headers: body ? { Authorization: `Bearer ${connection.token}`, "Content-Type": "application/json" }
       : { Authorization: `Bearer ${connection.token}` },
@@ -76,6 +76,11 @@ export async function apiGet(connection: ApiConnection, path: string, signal: Ab
     referrerPolicy: "no-referrer",
     signal,
   });
+}
+
+export async function apiGet(connection: ApiConnection, path: string, signal: AbortSignal,
+  method: "GET" | "POST" | "PUT" = "GET", body?: object): Promise<unknown> {
+  const response = await localRequest(connection, path, signal, method, body);
   if (!response.ok) {
     const value: unknown = await response.json().catch(() => null);
     if (typeof value === "object" && value !== null && "error" in value &&
@@ -84,6 +89,14 @@ export async function apiGet(connection: ApiConnection, path: string, signal: Ab
     throw new Error("Local API is unavailable");
   }
   return response.json();
+}
+
+export async function getYouTubeThumbnail(connection: ApiConnection, videoId: string, signal: AbortSignal): Promise<Blob | null> {
+  if (videoId.length !== 11 || !/^[A-Za-z0-9_-]+$/.test(videoId)) return null;
+  const response = await localRequest(connection, `/api/v1/youtube/thumbnails/${videoId}`, signal);
+  if (!response.ok || response.headers.get("Content-Type") !== "image/jpeg") return null;
+  const image = await response.blob();
+  return image.size > 0 && image.size <= 128 * 1024 ? image : null;
 }
 
 export type CatalogKind = "media-items" | "playable-items" | "source-assets";
@@ -137,15 +150,26 @@ export type MediaRow = {
   completed: boolean; state?: string; active_time_ms?: number;
   current_session_completed?: boolean; source?: string;
   file_path?: string | null;
+  youtube_video_id?: string;
   duration_ms?: number | null;
   last_session_id?: string;
+  started_at?: string | null;
+  first_ingest_ordinal?: number | null;
+  playable_kind?: string;
+  series_id?: string | null;
+  series_title?: string | null;
+  season_number?: number | null;
+  episode_number?: number | null;
+  history_key?: string;
 };
 export type MediaPage = { items: MediaRow[]; next_cursor: string | null };
+export type HistorySource = "all" | "youtube" | "local";
 
 export async function getMediaPage(connection: ApiConnection, kind: "sessions" | "progress",
-  cursor: string | null, signal: AbortSignal): Promise<MediaPage> {
+  cursor: string | null, signal: AbortSignal, history?: HistorySource): Promise<MediaPage> {
   const query = new URLSearchParams({ limit: "50" });
   if (cursor) query.set("cursor", cursor);
+  if (history) query.set("history", history);
   const body = await apiGet(connection, `/api/v1/${kind}?${query}`, signal);
   if (typeof body !== "object" || body === null || !("items" in body) || !Array.isArray(body.items) ||
       !("next_cursor" in body) || !(body.next_cursor === null || typeof body.next_cursor === "string") ||
@@ -154,8 +178,13 @@ export async function getMediaPage(connection: ApiConnection, kind: "sessions" |
         "device_id" in row && typeof row.device_id === "string" &&
         "title" in row && typeof row.title === "string" &&
         (!("file_path" in row) || row.file_path === null || typeof row.file_path === "string") &&
+        (!("youtube_video_id" in row) || ("source" in row && row.source === "youtube" &&
+          typeof row.youtube_video_id === "string" && /^[A-Za-z0-9_-]{11}$/.test(row.youtube_video_id))) &&
         (!("duration_ms" in row) || row.duration_ms === null || (typeof row.duration_ms === "number" && Number.isSafeInteger(row.duration_ms) && row.duration_ms >= 0)) &&
         (!("last_session_id" in row) || typeof row.last_session_id === "string") &&
+        (!("started_at" in row) || row.started_at === null || typeof row.started_at === "string") &&
+        (!("series_title" in row) || row.series_title === null || typeof row.series_title === "string") &&
+        (!("history_key" in row) || typeof row.history_key === "string") &&
         "identity_status" in row && ["provisional", "confirmed"].includes(String(row.identity_status)) &&
         "position_ms" in row && (row.position_ms === null || (typeof row.position_ms === "number" && Number.isSafeInteger(row.position_ms) && row.position_ms >= 0)) &&
         "completed" in row && typeof row.completed === "boolean" &&

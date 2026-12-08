@@ -1,5 +1,7 @@
 # ADR-017: Explicit, observed VLC resume
 
+The History resume offset selection was updated by [ADR-036](ADR-036-play-local-history.md).
+
 2026-10-30. Accepted for B-042 / FR-009. The user requests the next core step after tracking/frontend/single-installer delivery.
 
 - Add `playback:control` separately from reads/ingestion/settings. Bodyless/queryless `POST /api/v1/sessions/{canonical-uuid}/resume` resolves the selected session's private typed source/path/last offset in a thread-owned read UoW, then discards repositories before player I/O. UI cannot supply a path/offset/command/credential. Progress uses its selected last session; History intentionally resumes the chosen session. Never use a maximum or series-level offset.

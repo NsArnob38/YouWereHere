@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "MediaMark for YouTube",
+  "version": "0.3.3",
+  "description": "Save YouTube watch progress to MediaMark on this device.",
+  "permissions": ["activeTab", "scripting", "storage", "nativeMessaging"],
+  "optional_host_permissions": ["http://127.0.0.1/*", "https://www.youtube.com/*"],
+  "background": { "service_worker": "pairing-worker.js", "type": "module" },
+  "action": { "default_popup": "popup.html" }
+}

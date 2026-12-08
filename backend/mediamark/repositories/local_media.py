@@ -6,12 +6,13 @@ from sqlalchemy.exc import IntegrityError
 from mediamark.db.models import (
     ManualMatchesRow,
     MediaItemsRow,
-    MediaProgressRow,
     PlayableItemsRow,
+    PlaybackSessionsRow,
     SourceAssetsRow,
 )
 from mediamark.domain.playback import PlaybackError
 from mediamark.local_media.contracts import ImportFiles
+from mediamark.repositories.playback import latest_local_session
 
 
 class SqlAlchemyLocalMedia:
@@ -57,18 +58,8 @@ class SqlAlchemyLocalMedia:
             if existing:
                 result.append({"id": existing.id, "existing": True})
                 continue
-            peers = set(
-                self.session.scalars(
-                    select(SourceAssetsRow.playable_id).where(
-                        SourceAssetsRow.device_id == device,
-                        SourceAssetsRow.source_key == key,
-                        SourceAssetsRow.provider.in_(["vlc", "mediamark"]),
-                    )
-                )
-            )
-            if len(peers) > 1:
-                raise PlaybackError("local_identity_conflict", 409)
-            playable = self.session.get(PlayableItemsRow, peers.pop()) if peers else None
+            peer = self._local_playable(device, key)
+            playable = self.session.get(PlayableItemsRow, peer) if peer else None
             manual = playable is not None and (
                 playable.identity_status == "confirmed"
                 or self.session.scalar(
@@ -124,14 +115,54 @@ class SqlAlchemyLocalMedia:
             result.append({"id": asset.id, "existing": bool(manual)})
         return result
 
+    def _local_playable(self, device, key):
+        peers = set(
+            self.session.scalars(
+                select(SourceAssetsRow.playable_id).where(
+                    SourceAssetsRow.device_id == device,
+                    SourceAssetsRow.source_key == key,
+                    SourceAssetsRow.provider.in_(("vlc", "mediamark")),
+                )
+            )
+        )
+        if len(peers) > 1:
+            raise PlaybackError("local_identity_conflict", 409)
+        return next(iter(peers), None)
+
+    def from_history(self, device, connector, key, path, new_id):
+        self.check(True)
+        asset = self.session.scalar(
+            select(SourceAssetsRow).where(
+                SourceAssetsRow.connector_instance_id == connector,
+                SourceAssetsRow.device_id == device,
+                SourceAssetsRow.source_key == key,
+            )
+        )
+        if asset is None:
+            playable = self._local_playable(device, key)
+            if playable is None:
+                raise PlaybackError("local_media_not_found", 404)
+            asset = SourceAssetsRow(
+                id=new_id(),
+                device_id=device,
+                connector_instance_id=connector,
+                provider="mediamark",
+                source_key=key,
+                file_path=path,
+                playable_id=playable,
+            )
+            self.session.add(asset)
+            self.session.flush()
+        return self.get(asset.id, private=False)
+
     def _query(self):
         return (
-            select(SourceAssetsRow, PlayableItemsRow, MediaProgressRow, MediaItemsRow)
+            select(SourceAssetsRow, PlayableItemsRow, PlaybackSessionsRow, MediaItemsRow)
             .join(PlayableItemsRow, SourceAssetsRow.playable_id == PlayableItemsRow.id)
             .outerjoin(
-                MediaProgressRow,
-                (MediaProgressRow.playable_id == PlayableItemsRow.id)
-                & (MediaProgressRow.device_id == SourceAssetsRow.device_id),
+                PlaybackSessionsRow,
+                PlaybackSessionsRow.id
+                == latest_local_session(SourceAssetsRow.device_id, SourceAssetsRow.source_key),
             )
             .outerjoin(MediaItemsRow, PlayableItemsRow.parent_media_id == MediaItemsRow.id)
             .where(SourceAssetsRow.provider == "mediamark")
@@ -150,7 +181,7 @@ class SqlAlchemyLocalMedia:
             "episode_number": playable.episode_number,
             "absolute_number": playable.absolute_number,
             "position_ms": progress.position_ms if progress else 0,
-            "last_session_id": progress.last_session_id if progress else None,
+            "last_session_id": progress.id if progress else None,
         }
         if private:
             value.update(
@@ -186,14 +217,14 @@ class SqlAlchemyLocalMedia:
             "next_cursor": rows[limit - 1][0].id if len(rows) > limit else None,
         }
 
-    def get(self, identity):
+    def get(self, identity, *, private=True):
         self.check()
         row = self.session.execute(
             self._query().where(SourceAssetsRow.id == identity)
         ).one_or_none()
         if not row:
             raise PlaybackError("local_media_not_found", 404)
-        return self._value(row, True)
+        return self._value(row, private)
 
     def _group_columns(self):
         is_series = (PlayableItemsRow.kind == "episode") & (MediaItemsRow.kind == "series")

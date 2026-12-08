@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import re
 import sys
 from collections.abc import Callable
 from contextlib import AbstractContextManager
@@ -13,6 +14,8 @@ from typing import BinaryIO, Literal, Protocol, TextIO
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from mediamark.connectors.vlc.credentials import WindowsSecrets
+from mediamark.core.browser_bridge import extension_origin, native_message
 from mediamark.core.service import LocalService
 from mediamark.db.errors import StorageError
 
@@ -100,7 +103,19 @@ def serve(
 
 def main() -> int:
     if len(sys.argv) != 1:
-        return 2  # No CLI credential or arbitrary command surface.
+        extension_id = extension_origin(sys.argv[1]) if sys.platform == "win32" else None
+        if extension_id and (
+            len(sys.argv) == 2
+            or (len(sys.argv) == 3 and re.fullmatch(r"--parent-window=[0-9]+", sys.argv[2]))
+        ):
+            import msvcrt
+
+            msvcrt.setmode(sys.stdin.fileno(), os.O_BINARY)
+            msvcrt.setmode(sys.stdout.fileno(), os.O_BINARY)
+            return native_message(
+                extension_id, sys.stdin.buffer, sys.stdout.buffer, WindowsSecrets()
+            )
+        return 2
     return serve(sys.stdin.buffer, sys.stdout)
 
 

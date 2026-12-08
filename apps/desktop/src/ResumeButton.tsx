@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { invoke } from "@tauri-apps/api/core";
 import { LocalApiError, resumeSession, type ApiConnection, type MediaRow } from "./api";
 import { Icon } from "./Icon";
 
@@ -23,22 +24,35 @@ const messages: Record<string, string> = {
   storage_unavailable: "Saved observations are still being committed. Try again shortly.",
 };
 
-export function ResumeButton({ connection, row }: { connection: ApiConnection; row: MediaRow }) {
+export function ResumeButton({ connection, row, localPlayerActive = false }: {
+  connection: ApiConnection; row: MediaRow; localPlayerActive?: boolean;
+}) {
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [failed, setFailed] = useState(false);
+  const [result, setResult] = useState<{ position: number; message: string; failed?: boolean } | null>(null);
   const session = row.id ?? row.last_session_id;
-  if (!session || !row.file_path || row.position_ms === null) return null;
-  return <div className="resume-action"><button className="resume-button" disabled={busy} aria-label={`Resume ${row.title} in VLC`} onClick={async () => {
-    setBusy(true); setMessage(""); setFailed(false);
+  const videoId = row.source === "youtube" ? row.youtube_video_id : undefined;
+  const positionMs = row.position_ms;
+  if (positionMs === null || (!videoId && (!session || !row.file_path))) return null;
+  const currentResult = result?.position === positionMs ? result : null;
+  const destination = videoId ? "on YouTube" : "in VLC";
+  return <div className="resume-action"><button className="resume-button" disabled={busy || (!videoId && localPlayerActive)} aria-label={`Resume ${row.title} ${destination}`} onClick={async () => {
+    setBusy(true);
+    setResult(null);
     try {
+      if (videoId) {
+        await invoke("open_youtube_bookmark", { videoId, positionMs });
+        setResult({ position: positionMs, message: "Opened YouTube at the saved timestamp." });
+        return;
+      }
+      if (!session) return;
       const position = await resumeSession(connection, session);
       const seconds = Math.floor(position / 1000);
-      setMessage(`VLC resumed. Verified position: ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}.`);
+      setResult({ position: positionMs,
+        message: `VLC resumed. Verified position: ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}.` });
     } catch (error) {
-      setFailed(true);
-      setMessage(error instanceof LocalApiError && messages[error.code] ? messages[error.code]
-        : "Resume could not be verified. VLC may have opened or paused the file; check the player before retrying.");
+      setResult({ position: positionMs, failed: true, message: videoId ? "Could not open YouTube in your default browser."
+        : error instanceof LocalApiError && messages[error.code] ? messages[error.code]
+        : "Resume could not be verified. VLC may have opened or paused the file; check the player before retrying." });
     } finally { setBusy(false); }
-  }}><Icon name="play" />{busy ? "Resuming…" : "Resume in VLC"}</button>{message && <p role={failed ? "alert" : "status"}>{message}</p>}</div>;
+  }}><Icon name="play" />{busy ? "Opening…" : `Resume ${destination}`}</button>{currentResult && <p role={currentResult.failed ? "alert" : "status"}>{currentResult.message}</p>}</div>;
 }

@@ -28,6 +28,8 @@ All entries are unimplemented unless explicitly marked otherwise. Priority P0 bl
 | B-045 | P0 / 5 / S | User-requested single installer: canonical MediaMark-Setup.exe, stable current-user app/shortcut, retained data identity, reproducible NSIS build and read-only payload/runtime proof. Implemented locally; wizard/upgrade/installed UI and clean-VM/signing gates OPEN. See B045_DISTRIBUTION_REPORT.md / ADR-016. | B-043a | NFR-008,011 |
 | B-050 | P2 / 3+ / M | Optional metadata adapter/cache/attribution; provider failure tests; does not block first VLC demo. | B-020 | FR-016 |
 | B-060 | P2 / 6 / L | Revalidate browser constraints; paired MV3 extension, real-tab/ad/navigation/multi-tab contracts. | B-043 | FR-015 |
+| B-060a | Verified / 6 / S | Chrome Manifest V3 probe verified for play, pause, seek and a live same-tab video change through an ad boundary. See [YouTube plan](B060_YOUTUBE_PLAN.md). | B-043 core VLC demo | FR-015 |
+| B-060b | Active / 6 / M | User confirmed installed tracking. Includes remembered Chrome permissions, revocation, thumbnail caching and timestamped resume. Fresh install and live resume acceptance remain open. See [YouTube plan](B060_YOUTUBE_PLAN.md). | B-060a | FR-015 |
 | B-070 | P2 / 7 / L | Filename parsing/scoring benchmark and review UX; uncertain matches require confirmation. | B-020,050 | FR-007 |
 | B-080 | P2 / 8 / L | Assess Spotify/Plex/Jellyfin/Android independently with scopes and permissions. | B-060 | Future blueprint |
 | B-090 | P2 / 9 / L | Sync ADR, authenticated devices/outbox/conflicts and offline queue tests before server implementation. | B-080 | Future blueprint |
@@ -35,7 +37,11 @@ All entries are unimplemented unless explicitly marked otherwise. Priority P0 bl
 | B-110 | P2 / 11 / L | Discovery graph/analytics reconciliation, no fabricated metrics. | Tracking stable | Future blueprint |
 | B-120 | P2 / 12 / L | Packaging hardening, privacy/export/delete/restore controls and release test gates. | Prior enabled features | FR-014, NFR-008,012 |
 
-Next: release hardening for the verified VLC workflow, including clean Windows installation, a recorded offline run and remote CI. See [resume evidence](B042_RESUME_REPORT.md), [frontend evidence](B043_FRONTEND_REPORT.md) and [connection guide](../development/VLC_CONNECTION.md).
+Next verify remembered approval after restarting installed MediaMark and Chrome, then resume an existing bookmark on YouTube. The clean Windows installation and offline rehearsal remain open. [YouTube plan](B060_YOUTUBE_PLAN.md)
+
+The History follow-up in v0.4.11 adds source filters, expandable dates and local origin folders with numeric season groups. [ADR-035](../decisions/ADR-035-grouped-playback-history.md)
+
+The local History playback follow-up in v0.4.12 adds in-app playback and exact-file bookmarks that follow the latest recorded session. [ADR-036](../decisions/ADR-036-play-local-history.md)
 
 ## User-requested local player extension
 
@@ -110,3 +116,7 @@ B-052 native follow-up: [ADR-030](../decisions/ADR-030-native-player-in-main-win
 B-052 fullscreen dock follow-up shipped locally in v0.4.2. Isolated installed playback verified unchanged fullscreen surface dimensions across show and hide, keyboard access, Escape after pause and bookmark saving. Physical cursor, multi-monitor and native assistive technology acceptance remain open. See [progress and evidence](PHASE_2_PROGRESS.md).
 
 B-052 dock edge correction shipped locally in v0.4.3. The installed Windows clipping check verified that all four curved corners retain the video underneath them. See [progress and evidence](PHASE_2_PROGRESS.md).
+
+The v0.4.13 follow-up consolidates History and Home activity before pagination. A local file shares its bookmark between MediaMark and VLC, and a YouTube video shares its bookmark across extension reconnections. See [ADR-037](../decisions/ADR-037-one-history-item-per-media.md).
+
+The v0.4.14 local player follow-up adds native SRT/VTT selection and a track selector under FR-025. See [ADR-038](../decisions/ADR-038-native-player-subtitles.md).

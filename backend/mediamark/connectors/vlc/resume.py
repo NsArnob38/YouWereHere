@@ -160,5 +160,17 @@ class VlcResume:
             )
         )
         command("pl_forceresume")
-        wait_for(lambda value: same(value) and value.state == "playing")
+        resumed_at = self.clock()
+        wait_for(
+            lambda value: (
+                same(value)
+                and value.state == "playing"
+                and value.position_ms is not None
+                and target.position_ms - 2000
+                <= value.position_ms
+                <= target.position_ms
+                + 2000
+                + (self.clock() - resumed_at) * 1000 * max(1.0, value.rate)
+            )
+        )
         return {"status": "resumed", "verified_position_ms": verified.position_ms}

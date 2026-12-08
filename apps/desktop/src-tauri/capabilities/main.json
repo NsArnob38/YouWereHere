@@ -3,5 +3,5 @@
   "identifier": "main-status",
   "description": "Trusted local main window can read lifecycle/API bootstrap and restart only its owned backend.",
   "windows": ["main"],
-  "permissions": ["allow-local-service-status", "allow-local-api-bootstrap", "allow-local-service-restart", "allow-local-media"]
+  "permissions": ["allow-local-service-status", "allow-local-api-bootstrap", "allow-local-service-restart", "allow-local-media", "allow-youtube-bookmark"]
 }

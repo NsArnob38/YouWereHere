@@ -70,6 +70,11 @@ def register_local_media(app: FastAPI, service: LocalMediaService, connection=No
             raise PlaybackError("invalid_query", 422)
         return await run_in_threadpool(service.import_files, body)
 
+    @app.post("/api/v1/local-playback/from-history/{session}")
+    async def from_history(session: str, request: Request):
+        await empty(request)
+        return await run_in_threadpool(service.from_history, identity(session))
+
     @app.get("/api/v1/local-library")
     async def groups(
         request: Request,

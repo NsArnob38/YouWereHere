@@ -16,7 +16,7 @@ pub struct FolderSelection {
     truncated: bool,
 }
 
-fn plain_local_path(path: &std::path::Path) -> bool {
+pub(crate) fn plain_local_path(path: &std::path::Path) -> bool {
     let Some(value) = path.to_str() else {
         return false;
     };

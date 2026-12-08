@@ -39,6 +39,75 @@ async function tabTo(page: Page, target: Locator) {
   throw new Error("Keyboard target was not reachable within one bounded tab cycle");
 }
 
+test("grouped history opens by keyboard and wraps long local folder paths", async ({ page }, testInfo) => {
+  await fixtures(page);
+  const path = "D:\\Archive\\" + "LongFolder".repeat(12) + "\\Example\\Season 2\\Example.S02E01.mkv";
+  const pastSession = "11111111-2222-4333-8444-555555555555";
+  await page.route("**/api/v1/sessions?**", route => {
+    const query = new URL(route.request().url()).searchParams;
+    const local = {
+      id: pastSession, playable_id: "local", device_id: "synthetic-device", title: "Example · Episode 1",
+      identity_status: "confirmed", position_ms: 8000, completed: false, state: "paused",
+      active_time_ms: 1000, source: "vlc", file_path: path, started_at: "2026-12-08T12:00:00.000Z",
+      history_key: "file:synthetic-device:example",
+    };
+    const youtube = { ...local, id: "youtube", playable_id: "youtube", source: "youtube",
+      title: "YouTube fixture", history_key: "youtube:Fixture0001", file_path: null, started_at: "2026-12-07T12:00:00.000Z" };
+    const items = query.get("history") === "local" ? [local] : [local, youtube];
+    return route.fulfill({
+      status: route.request().method() === "OPTIONS" ? 204 : 200,
+      headers: { "Access-Control-Allow-Origin": "http://127.0.0.1:1420", "Access-Control-Allow-Headers": "authorization" },
+      contentType: "application/json",
+      body: route.request().method() === "OPTIONS" ? "" : JSON.stringify({ items, next_cursor: null }),
+    });
+  });
+  await page.getByRole("button", { name: "History", exact: true }).click();
+  const local = page.getByRole("button", { name: "Local files", exact: true });
+  await tabTo(page, local);
+  await page.keyboard.press("Enter");
+  const season = page.getByRole("button", { name: /^Season 2/ });
+  await expect(season).toHaveAttribute("aria-expanded", "false");
+  await tabTo(page, season);
+  await page.keyboard.press("Enter");
+  await expect(season).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Example · Episode 1" })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("history-desktop.png") });
+  await page.setViewportSize({ width: 320, height: 900 });
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 1100, height: 900 });
+  await page.evaluate(() => {
+    const target = window as unknown as { __TAURI_INTERNALS__: { invoke: (command: string, args?: unknown) => Promise<unknown> } };
+    const invoke = target.__TAURI_INTERNALS__.invoke;
+    target.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === "native_player_available") return true;
+      if (command === "native_player") return null;
+      return invoke(command, args);
+    };
+  });
+  await page.route(`**/api/v1/local-playback/from-history/${pastSession}`, async route => {
+    const preflight = route.request().method() === "OPTIONS";
+    if (!preflight) expect(route.request().method()).toBe("POST");
+    await route.fulfill({
+      status: preflight ? 204 : 200,
+      headers: {
+        "Access-Control-Allow-Origin": "http://127.0.0.1:1420",
+        "Access-Control-Allow-Headers": "authorization",
+        "Access-Control-Allow-Methods": "POST",
+      },
+      contentType: "application/json",
+      body: preflight ? "" : JSON.stringify({
+        id: "native-local-asset", playable_id: "local", kind: "video", title: "Example · Episode 1",
+        position_ms: 8000, last_session_id: "rewatch", season_number: null, episode_number: null,
+      }),
+    });
+  });
+  await page.getByRole("button", { name: "Play Example · Episode 1 in MediaMark" }).click();
+  const player = page.getByRole("region", { name: "Player: Example · Episode 1" });
+  await expect(player.getByText("Ready. Press Play to resume.")).toBeVisible();
+  await expect(player.getByText("0:08", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Play Example · Episode 1 in MediaMark" })).toBeDisabled();
+});
+
 test("keyboard navigation, skip link, show details and search keep a logical focus destination", async ({ page }) => {
   await fixtures(page);
   await page.keyboard.press("Tab");

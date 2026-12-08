@@ -37,3 +37,11 @@ These decisions establish the Phase 1 design baseline; implementation evidence i
 | [028](ADR-028-form-feedback-and-focus.md) | Focus and announced results for imports, catalog edits and VLC commands |
 | [029](ADR-029-native-player-prototype.md) | Native libVLC playback and isolated bookmark proof |
 | [030](ADR-030-native-player-in-main-window.md) | Main-window libVLC surface, controls and verified bookmarks |
+| [031](ADR-031-youtube-session-pairing.md) | Opt-in YouTube session pairing and write-only Chrome credentials |
+| [032](ADR-032-remembered-youtube-and-resume.md) | Remembered Chrome approval, native discovery and timestamped YouTube resume |
+| [033](ADR-033-bundled-chrome-connection.md) | Automatic setup for the installed extension and a consent-aware Chrome popup |
+| [034](ADR-034-youtube-thumbnails.md) | Authenticated, locally cached thumbnails for saved YouTube videos |
+| [035](ADR-035-grouped-playback-history.md) | Playback history grouped by source, date, local folder and season |
+| [036](ADR-036-play-local-history.md) | Exact-file bookmarks and playback from local History |
+| [037](ADR-037-one-history-item-per-media.md) | One History entry and current bookmark per exact file or YouTube video |
+| [038](ADR-038-native-player-subtitles.md) | Local subtitle files and track selection in the native player |

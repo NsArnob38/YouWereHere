@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from contextlib import asynccontextmanager
+from typing import Literal
 
 from fastapi import FastAPI, Query, Request
 from fastapi.exceptions import RequestValidationError
@@ -9,16 +10,23 @@ from pydantic import ValidationError
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 
 from mediamark.api.catalog import register_catalog
 from mediamark.api.connections import register_connections
 from mediamark.api.local_media import register_local_media
 from mediamark.api.resume import register_resume
-from mediamark.api.security import SecurityMiddleware, SecurityPolicy, error_response
+from mediamark.api.security import (
+    YOUTUBE_TITLE_HEADER,
+    SecurityMiddleware,
+    SecurityPolicy,
+    error_response,
+)
+from mediamark.api.youtube_pairing import YouTubePairing, register_youtube_pairing
 from mediamark.catalog.service import CatalogService
 from mediamark.connectors.vlc.automatic import AutomaticVlc
 from mediamark.connectors.vlc.worker import VlcConnection
+from mediamark.connectors.youtube_thumbnails import VIDEO_ID, YouTubeThumbnails
 from mediamark.db.errors import StorageError
 from mediamark.domain.playback import PlaybackError
 from mediamark.ingestion.events import EventDecodeError, parse_event_json
@@ -35,6 +43,8 @@ def create_app(
     catalog: CatalogService | None = None,
     connection: VlcConnection | AutomaticVlc | None = None,
     local_media: LocalMediaService | None = None,
+    youtube: YouTubePairing | None = None,
+    youtube_thumbnails: YouTubeThumbnails | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -85,16 +95,20 @@ def create_app(
             raise PlaybackError("unsupported_content_type", 415)
         if request.query_params:
             raise PlaybackError("invalid_query", 422)
-        credential = policy.credential
+        credential = request.state.credential
         if not credential.device_id or not credential.connector_instance_id:
             raise PlaybackError("scope_denied", 403)
         try:
             event = parse_event_json(await request.body())
         except (ValidationError, EventDecodeError):
             raise PlaybackError("invalid_event", 422) from None
-        result = await run_in_threadpool(
-            intake.accept, event, credential.device_id, credential.connector_instance_id
-        )
+        if youtube is not None and credential is not policy.credential:
+            heading = request.headers.get(YOUTUBE_TITLE_HEADER.decode("ascii"))
+            result = await run_in_threadpool(youtube.accept, event, credential, heading)
+        else:
+            result = await run_in_threadpool(
+                intake.accept, event, credential.device_id, credential.connector_instance_id
+            )
         return JSONResponse(result, status_code=200 if result["status"] == "duplicate" else 201)
 
     @app.get("/api/v1/sessions")
@@ -103,17 +117,31 @@ def create_app(
         request: Request,
         cursor: str | None = Query(default=None, max_length=100),
         limit: int = Query(default=50, ge=1, le=200),
+        history: Literal["all", "youtube", "local"] | None = None,
     ):
         if intake is None:
             raise PlaybackError("not_ready", 503)
         if any(
-            key not in {"cursor", "limit"} or len(request.query_params.getlist(key)) != 1
+            key not in {"cursor", "limit", "history"} or len(request.query_params.getlist(key)) != 1
             for key in request.query_params
         ):
             raise PlaybackError("invalid_query", 422)
         return await run_in_threadpool(
-            intake.page, request.url.path.rsplit("/", 1)[-1], cursor, limit
+            intake.page, request.url.path.rsplit("/", 1)[-1], cursor, limit, history=history
         )
+
+    @app.get("/api/v1/youtube/thumbnails/{video_id}")
+    def youtube_thumbnail(video_id: str, request: Request):
+        if request.query_params or not VIDEO_ID.fullmatch(video_id):
+            raise PlaybackError("invalid_request", 422)
+        if intake is None or youtube_thumbnails is None:
+            raise PlaybackError("thumbnail_unavailable", 404)
+        with intake.uow() as work:
+            observed = work.playback.has_observation("youtube", video_id)
+        image = youtube_thumbnails.get(video_id) if observed else None
+        if image is None:
+            raise PlaybackError("thumbnail_unavailable", 404)
+        return Response(image, media_type="image/jpeg")
 
     @app.exception_handler(HTTPException)
     async def http_error(request: Request, exc: HTTPException):
@@ -163,5 +191,12 @@ def create_app(
         register_connections(app, connection)
         if intake is not None:
             register_resume(app, intake, connection)
-    app.add_middleware(SecurityMiddleware, policy=policy, **kwargs)
+    if youtube is not None:
+        register_youtube_pairing(app, youtube, policy.port)
+    app.add_middleware(
+        SecurityMiddleware,
+        policy=policy,
+        browser_writer=(lambda: youtube.writer) if youtube is not None else None,
+        **kwargs,
+    )
     return app

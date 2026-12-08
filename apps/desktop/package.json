@@ -1,7 +1,7 @@
 {
   "name": "mediamark-desktop",
   "private": true,
-  "version": "0.4.3",
+  "version": "0.4.14",
   "type": "module",
   "packageManager": "npm@10.9.7",
   "engines": {

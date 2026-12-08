@@ -3,6 +3,7 @@
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Protocol
 
 from mediamark.connectors.vlc.listener import VlcError
@@ -125,6 +126,10 @@ class VlcConnection:
                     )
                 )
                 self._flush()  # No active-time interval may bridge the controlled pause/seek.
+            with self.intake.uow() as work:
+                position = work.playback.latest_local_position(target.device_id, target.source_key)
+            if position is not None:
+                target = replace(target, position_ms=position)
             return VlcResume().run(self._transport, target, uri, self._stop, launch)
         except VlcError as error:
             raise PlaybackError(error.code, 409) from None

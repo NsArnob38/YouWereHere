@@ -1,4 +1,4 @@
-export type IconName = "home" | "library" | "history" | "play" | "pause" | "skip-back" | "skip-forward" | "volume" | "expand" | "collapse" | "speed" | "connections" | "search" | "arrow" | "shield" | "folder" | "check" | "clock" | "film";
+export type IconName = "home" | "library" | "history" | "play" | "pause" | "skip-back" | "skip-forward" | "volume" | "expand" | "collapse" | "speed" | "captions" | "connections" | "search" | "arrow" | "shield" | "folder" | "check" | "clock" | "film";
 
 const paths: Record<IconName, string> = {
   home: "m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z",
@@ -12,6 +12,7 @@ const paths: Record<IconName, string> = {
   expand: "M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5",
   collapse: "M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5",
   speed: "M4 17a8 8 0 1 1 16 0M12 15l4-5M8 17h8",
+  captions: "M3 6h18v12H3zM10 10H7v4h3m7-4h-3v4h3",
   connections: "M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0ZM12 16v5",
   search: "M20 20l-5-5M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0",
   arrow: "M4 12h16m-6-6 6 6-6 6",

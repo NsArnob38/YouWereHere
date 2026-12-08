@@ -3,7 +3,10 @@
 
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashSet,
     ffi::{CStr, CString, c_char, c_void},
+    fs::File,
+    io::Read,
     os::windows::ffi::OsStrExt,
     path::{Path, PathBuf},
     sync::{Mutex, mpsc},
@@ -26,6 +29,63 @@ use windows_sys::Win32::{
 };
 
 const UNAVAILABLE: &str = "Native playback unavailable";
+const INVALID_SUBTITLE: &str = "Choose a valid local UTF-8 SRT or VTT file under 1 MiB.";
+const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "vtt"];
+const SUBTITLE_SIZE: u64 = 1024 * 1024;
+const MAX_SUBTITLE_FILES: usize = 16;
+// libvlc_media_slave_type_subtitle in the VideoLAN 3.0 ABI.
+const SUBTITLE_SLAVE: i32 = 0;
+
+#[repr(C)]
+struct TrackDescription {
+    id: i32,
+    name: *const c_char,
+    next: *mut TrackDescription,
+}
+
+#[derive(Serialize)]
+struct SubtitleTrack {
+    id: i32,
+    name: String,
+}
+
+fn subtitle_uri(path: &Path) -> Result<CString, &'static str> {
+    if !crate::media::plain_local_path(path)
+        || !path.is_file()
+        || path.to_str().is_none_or(|value| value[2..].contains(':'))
+    {
+        return Err(INVALID_SUBTITLE);
+    }
+    let extension = path
+        .extension()
+        .and_then(|value| value.to_str())
+        .ok_or(INVALID_SUBTITLE)?
+        .to_ascii_lowercase();
+    if !SUBTITLE_EXTENSIONS.contains(&extension.as_str()) {
+        return Err(INVALID_SUBTITLE);
+    }
+    let mut bytes = Vec::new();
+    File::open(path)
+        .and_then(|file| file.take(SUBTITLE_SIZE + 1).read_to_end(&mut bytes))
+        .map_err(|_| INVALID_SUBTITLE)?;
+    if bytes.len() as u64 > SUBTITLE_SIZE {
+        return Err(INVALID_SUBTITLE);
+    }
+    let text = std::str::from_utf8(&bytes).map_err(|_| INVALID_SUBTITLE)?;
+    let text = text.trim_start_matches('\u{feff}');
+    let has_cue = text.lines().any(|line| {
+        line.split_once("-->").is_some_and(|(start, end)| {
+            [start.trim(), end.trim_start()].into_iter().all(|time| {
+                time.starts_with(|character: char| character.is_ascii_digit()) && time.contains(':')
+            })
+        })
+    });
+    if text.contains('\0') || !has_cue || extension == "vtt" && !text.starts_with("WEBVTT") {
+        return Err(INVALID_SUBTITLE);
+    }
+    let url = tauri::Url::from_file_path(path).map_err(|_| INVALID_SUBTITLE)?;
+    CString::new(url.as_str()).map_err(|_| INVALID_SUBTITLE)
+}
 type Ptr = *mut c_void;
 type Getter = unsafe extern "C" fn(Ptr) -> i64;
 type Release = unsafe extern "C" fn(Ptr);
@@ -74,6 +134,11 @@ struct Vlc {
     get_rate: unsafe extern "C" fn(Ptr) -> f32,
     volume: unsafe extern "C" fn(Ptr, i32) -> i32,
     mouse: unsafe extern "C" fn(Ptr, u32),
+    add_slave: unsafe extern "C" fn(Ptr, i32, *const c_char, bool) -> i32,
+    get_spu: unsafe extern "C" fn(Ptr) -> i32,
+    set_spu: unsafe extern "C" fn(Ptr, i32) -> i32,
+    get_spu_description: unsafe extern "C" fn(Ptr) -> *mut TrackDescription,
+    release_tracks: unsafe extern "C" fn(*mut TrackDescription),
     keys: unsafe extern "C" fn(Ptr, u32),
 }
 
@@ -150,6 +215,20 @@ impl Vlc {
             get_rate: symbol!("media_player_get_rate", unsafe extern "C" fn(Ptr) -> f32),
             volume: symbol!("audio_set_volume", unsafe extern "C" fn(Ptr, i32) -> i32),
             mouse: symbol!("video_set_mouse_input", unsafe extern "C" fn(Ptr, u32)),
+            add_slave: symbol!(
+                "media_player_add_slave",
+                unsafe extern "C" fn(Ptr, i32, *const c_char, bool) -> i32
+            ),
+            get_spu: symbol!("video_get_spu", unsafe extern "C" fn(Ptr) -> i32),
+            set_spu: symbol!("video_set_spu", unsafe extern "C" fn(Ptr, i32) -> i32),
+            get_spu_description: symbol!(
+                "video_get_spu_description",
+                unsafe extern "C" fn(Ptr) -> *mut TrackDescription
+            ),
+            release_tracks: symbol!(
+                "track_description_list_release",
+                unsafe extern "C" fn(*mut TrackDescription)
+            ),
             keys: symbol!("video_set_key_input", unsafe extern "C" fn(Ptr, u32)),
         };
         std::mem::forget(guard);
@@ -162,6 +241,53 @@ impl Vlc {
             return Err(UNAVAILABLE);
         }
         Ok(api)
+    }
+
+    fn subtitle_tracks(&self, decoder: Ptr) -> Vec<SubtitleTrack> {
+        let mut tracks = Vec::new();
+        unsafe {
+            let first = (self.get_spu_description)(decoder);
+            let mut cursor = first;
+            for _ in 0..128 {
+                let Some(track) = cursor.as_ref() else { break };
+                cursor = track.next;
+                if track.id < 0 {
+                    continue;
+                }
+                let name = if track.name.is_null() {
+                    String::new()
+                } else {
+                    let description = CStr::from_ptr(track.name).to_string_lossy();
+                    description
+                        .rsplit(['/', '\\'])
+                        .next()
+                        .unwrap_or_default()
+                        .chars()
+                        .filter(|c| !c.is_control())
+                        .take(100)
+                        .collect()
+                };
+                tracks.push(SubtitleTrack {
+                    id: track.id,
+                    name: if name.is_empty() {
+                        format!("Track {}", tracks.len() + 1)
+                    } else {
+                        name
+                    },
+                });
+            }
+            if !first.is_null() {
+                (self.release_tracks)(first);
+            }
+        }
+        tracks
+    }
+
+    fn add_subtitle(&self, decoder: Ptr, uri: &CStr) -> Result<(), &'static str> {
+        if unsafe { (self.add_slave)(decoder, SUBTITLE_SLAVE, uri.as_ptr(), true) } != 0 {
+            return Err("The player could not add this subtitle file.");
+        }
+        Ok(())
     }
 }
 impl Drop for Vlc {
@@ -271,6 +397,7 @@ struct Player {
     media: usize,
     surface: Surface,
     api: Vlc,
+    subtitle_files: HashSet<CString>,
 }
 impl Player {
     fn open(id: String, window: WebviewWindow, path: &Path) -> Result<Self, &'static str> {
@@ -311,6 +438,7 @@ impl Player {
                 media: media as usize,
                 surface,
                 api,
+                subtitle_files: HashSet::new(),
             })
         }
     }
@@ -327,6 +455,8 @@ impl Player {
                 seekable: (self.api.seekable)(decoder) != 0,
                 displayed_frames: statistics.displayed,
                 played_audio_buffers: statistics.played_audio,
+                subtitle_track: (self.api.get_spu)(decoder),
+                subtitle_tracks: self.api.subtitle_tracks(decoder),
             }
         }
     }
@@ -351,6 +481,8 @@ pub struct Snapshot {
     seekable: bool,
     displayed_frames: i32,
     played_audio_buffers: i32,
+    subtitle_track: i32,
+    subtitle_tracks: Vec<SubtitleTrack>,
 }
 
 #[derive(Deserialize)]
@@ -388,6 +520,159 @@ impl Cutout {
 mod tests {
     use super::*;
     use windows_sys::Win32::Graphics::Gdi::PtInRegion;
+
+    struct TemporaryDirectory(PathBuf);
+
+    impl TemporaryDirectory {
+        fn create() -> Self {
+            let mut nonce = [0; 8];
+            getrandom::fill(&mut nonce).unwrap();
+            let path = std::env::temp_dir().join(format!(
+                "mediamark-subtitles-{:x}",
+                u64::from_ne_bytes(nonce)
+            ));
+            std::fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TemporaryDirectory {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn subtitle_validation_requires_bounded_local_text() {
+        let directory = TemporaryDirectory::create();
+        let path = directory.0.join("Fixture & # \u{e9}.srt");
+        std::fs::write(
+            &path,
+            b"1\n00:00:00,100 --> 00:00:03,000\nSynthetic subtitle\n",
+        )
+        .unwrap();
+        let uri = subtitle_uri(&path).unwrap();
+        assert!(
+            uri.to_str()
+                .unwrap()
+                .ends_with("Fixture%20&%20%23%20%C3%A9.srt")
+        );
+        let invalid = directory.0.join("invalid.srt");
+        std::fs::write(&invalid, b"Invalid content").unwrap();
+        assert_eq!(subtitle_uri(&invalid), Err(INVALID_SUBTITLE));
+        std::fs::write(&invalid, vec![b'x'; SUBTITLE_SIZE as usize + 1]).unwrap();
+        assert_eq!(subtitle_uri(&invalid), Err(INVALID_SUBTITLE));
+        assert_eq!(
+            subtitle_uri(Path::new(r"\\server\share\subtitle.srt")),
+            Err(INVALID_SUBTITLE)
+        );
+    }
+
+    #[test]
+    #[ignore = "requires the staged x64 libVLC runtime"]
+    fn native_subtitles_load_and_switch_without_restarting_video() {
+        use std::{
+            io::Write,
+            thread::sleep,
+            time::{Duration, Instant},
+        };
+
+        let library = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("binaries")
+            .join("libvlc")
+            .join("libvlc.dll");
+        let api = Vlc::load(&library).expect("stage the bundled VideoLAN runtime first");
+        let directory = TemporaryDirectory::create();
+        let media_path = directory.0.join("fixture.y4m");
+        let mut video = File::create(&media_path).unwrap();
+        video
+            .write_all(b"YUV4MPEG2 W64 H48 F10:1 Ip A1:1 C420jpeg\n")
+            .unwrap();
+        for _ in 0..150 {
+            video.write_all(b"FRAME\n").unwrap();
+            video.write_all(&[128; 64 * 48 * 3 / 2]).unwrap();
+        }
+        drop(video);
+        let srt = directory.0.join("Fixture & # \u{e9}.srt");
+        let vtt = directory.0.join("Second track.vtt");
+        std::fs::write(
+            &srt,
+            b"1\n00:00:00,100 --> 00:00:14,000\nSynthetic first track\n",
+        )
+        .unwrap();
+        std::fs::write(
+            &vtt,
+            b"WEBVTT\n\n00:00:00.100 --> 00:00:14.000\nSynthetic second track\n",
+        )
+        .unwrap();
+
+        struct Playback<'a> {
+            api: &'a Vlc,
+            instance: Ptr,
+            media: Ptr,
+            decoder: Ptr,
+        }
+        impl Drop for Playback<'_> {
+            fn drop(&mut self) {
+                unsafe {
+                    (self.api.stop)(self.decoder);
+                    (self.api.release_player)(self.decoder);
+                    (self.api.release_media)(self.media);
+                    (self.api.release)(self.instance);
+                }
+            }
+        }
+        let flags = [
+            c"--ignore-config".as_ptr(),
+            c"--no-sub-autodetect-file".as_ptr(),
+            c"--no-metadata-network-access".as_ptr(),
+            c"--vout=dummy".as_ptr(),
+            c"--aout=dummy".as_ptr(),
+        ];
+        let path = CString::new(media_path.to_str().unwrap()).unwrap();
+        unsafe {
+            let instance = (api.new)(flags.len() as i32, flags.as_ptr());
+            assert!(!instance.is_null());
+            let media = (api.new_path)(instance, path.as_ptr());
+            assert!(!media.is_null());
+            let decoder = (api.new_player)(media);
+            assert!(!decoder.is_null());
+            let _playback = Playback {
+                api: &api,
+                instance,
+                media,
+                decoder,
+            };
+            let wait_for = |condition: &dyn Fn() -> bool| {
+                let timeout = Instant::now() + Duration::from_secs(3);
+                while !condition() {
+                    assert!(
+                        Instant::now() < timeout,
+                        "libVLC did not reach the expected subtitle or playback state"
+                    );
+                    sleep(Duration::from_millis(30));
+                }
+            };
+            api.add_subtitle(decoder, &subtitle_uri(&srt).unwrap())
+                .unwrap();
+            assert_eq!((api.play)(decoder), 0);
+            wait_for(&|| (api.state)(decoder) == 3 && (api.get_spu)(decoder) >= 0);
+            let first = (api.get_spu)(decoder);
+            assert_eq!(api.subtitle_tracks(decoder).len(), 1);
+            (api.pause)(decoder, 1);
+            wait_for(&|| (api.state)(decoder) == 4);
+
+            api.add_subtitle(decoder, &subtitle_uri(&vtt).unwrap())
+                .unwrap();
+            wait_for(&|| (api.get_spu)(decoder) >= 0 && (api.get_spu)(decoder) != first);
+            assert_eq!(api.subtitle_tracks(decoder).len(), 2);
+            assert_eq!((api.state)(decoder), 4);
+            assert_eq!((api.set_spu)(decoder, -1), 0);
+            wait_for(&|| (api.get_spu)(decoder) == -1);
+            assert_eq!((api.set_spu)(decoder, first), 0);
+            wait_for(&|| (api.get_spu)(decoder) == first);
+        }
+    }
 
     #[test]
     fn rounded_dock_cutout_preserves_video_in_each_corner() {
@@ -429,6 +714,10 @@ pub enum Action {
     Play,
     Pause,
     Snapshot,
+    AddSubtitle,
+    SelectSubtitle {
+        track: i32,
+    },
     Close,
     Seek {
         position_ms: i64,
@@ -513,6 +802,29 @@ pub async fn native_player(
     }
     tauri::async_runtime::spawn_blocking(move || {
         let state = app.state::<NativePlayerState>();
+        let subtitle = if matches!(action, Action::AddSubtitle) {
+            {
+                let locked = state.0.lock().map_err(|_| UNAVAILABLE)?;
+                let player = locked
+                    .as_ref()
+                    .filter(|player| player.id == id)
+                    .ok_or(UNAVAILABLE)?;
+                if player.subtitle_files.len() >= MAX_SUBTITLE_FILES {
+                    return Err("This player already has 16 added subtitle files.");
+                }
+            }
+            let Some(path) = rfd::FileDialog::new()
+                .set_parent(&window)
+                .set_title("Add subtitles")
+                .add_filter("Subtitle files", SUBTITLE_EXTENSIONS)
+                .pick_file()
+            else {
+                return Ok(None);
+            };
+            Some(subtitle_uri(&path)?)
+        } else {
+            None
+        };
         let mut locked = state.0.lock().map_err(|_| UNAVAILABLE)?;
         if let Action::Open { asset } = action {
             if locked.is_some() {
@@ -587,6 +899,31 @@ pub async fn native_player(
                 return Ok(None);
             }
             Action::Snapshot => {}
+            Action::AddSubtitle => {
+                let uri = subtitle.ok_or(INVALID_SUBTITLE)?;
+                if player.subtitle_files.contains(&uri) {
+                    return Err(
+                        "This subtitle file is already added. Choose it from Subtitle track.",
+                    );
+                }
+                if player.subtitle_files.len() >= MAX_SUBTITLE_FILES {
+                    return Err("This player already has 16 added subtitle files.");
+                }
+                player.api.add_subtitle(decoder, &uri)?;
+                player.subtitle_files.insert(uri);
+            }
+            Action::SelectSubtitle { track } => {
+                if track != -1
+                    && !player
+                        .api
+                        .subtitle_tracks(decoder)
+                        .iter()
+                        .any(|item| item.id == track)
+                    || unsafe { (player.api.set_spu)(decoder, track) } != 0
+                {
+                    return Err("The player could not switch subtitle tracks.");
+                }
+            }
             Action::Play => {
                 if unsafe { (player.api.play)(decoder) } != 0 {
                     return Err(UNAVAILABLE);

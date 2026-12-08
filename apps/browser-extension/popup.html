@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>MediaMark for YouTube</title>
+    <link rel="stylesheet" href="popup.css">
+  </head>
+  <body>
+    <main>
+      <header class="brand">
+        <span class="mark" aria-hidden="true">M</span>
+        <h1>MediaMark <span>for YouTube</span></h1>
+      </header>
+      <section class="connection" aria-label="Desktop connection">
+        <span class="play" aria-hidden="true"></span>
+        <div>
+          <p id="connection-state" role="status" data-state="checking">Checking status…</p>
+          <p id="connection-detail">Checking Chrome's tracking settings.</p>
+        </div>
+      </section>
+      <button id="automatic" class="primary" type="button" disabled>Enable automatic tracking</button>
+      <p id="status" class="notice" role="status"></p>
+      <p class="privacy">Watch progress is saved locally in MediaMark.</p>
+      <details>
+        <summary>Troubleshooting</summary>
+        <label>Extension ID <input id="extension-id" readonly spellcheck="false"></label>
+        <div class="probe">
+          <button id="start" type="button">Start diagnostic probe</button>
+          <button id="stop" type="button">Stop probe</button>
+        </div>
+      </details>
+    </main>
+    <script src="popup.js"></script>
+  </body>
+</html>

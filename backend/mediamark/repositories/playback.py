@@ -5,12 +5,14 @@ import re
 from functools import wraps
 from uuid import UUID, uuid5
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import case, delete, func, literal, select, update
+from sqlalchemy.orm import aliased
 
 from mediamark.db.models import (
     ConnectorInstancesRow,
     DevicesRow,
     ManualMatchesRow,
+    MediaItemsRow,
     MediaProgressRow,
     PlayableItemsRow,
     PlaybackEventsRow,
@@ -20,9 +22,28 @@ from mediamark.db.models import (
     SourceAssetsRow,
 )
 from mediamark.domain.playback import PlaybackError, PlaybackEvent, SessionProjection, StoredEvent
+from mediamark.ingestion.events import UTC_PATTERN
 from mediamark.ingestion.ports import ResumeTarget
 from mediamark.projection.incremental import FullReplayRequired, ReductionState
 from mediamark.projection.reducer import POLICY_NAME, POLICY_VERSION, reduce_session
+
+
+def latest_local_session(device, source_key):
+    asset = aliased(SourceAssetsRow)
+    session = aliased(PlaybackSessionsRow)
+    return (
+        select(session.id)
+        .join(asset, session.source_asset_id == asset.id)
+        .where(
+            asset.device_id == device,
+            asset.source_key == source_key,
+            asset.provider.in_(("vlc", "mediamark")),
+            session.position_ms.is_not(None),
+        )
+        .order_by(session.first_ingest_ordinal.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
 
 
 def managed_write(method):
@@ -58,8 +79,31 @@ class SqlAlchemyPlaybackRepository:
         if row is None:
             raise PlaybackError("session_not_found", 404)
         header, asset = row
+        position = header.position_ms
+        if asset.provider in {"vlc", "mediamark"} and asset.file_path:
+            position = self.latest_local_position(header.device_id, asset.source_key)
         return ResumeTarget(
-            header.device_id, asset.provider, asset.source_key, asset.file_path, header.position_ms
+            header.device_id, asset.provider, asset.source_key, asset.file_path, position
+        )
+
+    def latest_local_position(self, device: str, source_key: str) -> int | None:
+        self._check()
+        return self.session.scalar(
+            select(PlaybackSessionsRow.position_ms).where(
+                PlaybackSessionsRow.id == latest_local_session(device, source_key)
+            )
+        )
+
+    def has_observation(self, source: str, source_key: str) -> bool:
+        self._check()
+        return (
+            self.session.scalar(
+                select(PlaybackSessionsRow.id)
+                .join(SourceAssetsRow, SourceAssetsRow.id == PlaybackSessionsRow.source_asset_id)
+                .where(SourceAssetsRow.provider == source, SourceAssetsRow.source_key == source_key)
+                .limit(1)
+            )
+            is not None
         )
 
     def __init__(self, session, guard, cache):
@@ -101,6 +145,17 @@ class SqlAlchemyPlaybackRepository:
         connector_id = str(uuid5(UUID(device_id), f"{source}:{endpoint}"))
         self.provision(device_id, connector_id, source)
         return device_id, connector_id
+
+    def has_local_connector(self, source: str) -> bool:
+        self._check()
+        return (
+            self.session.scalar(
+                select(ConnectorInstancesRow.id)
+                .where(ConnectorInstancesRow.source == source)
+                .limit(1)
+            )
+            is not None
+        )
 
     @managed_write
     def disable_connector(self, connector: str):
@@ -496,24 +551,52 @@ class SqlAlchemyPlaybackRepository:
         for identity in identities:
             self.rebuild_progress(identity)
 
-    def page(self, kind: str, cursor: str | None, limit: int) -> dict:
+    def page(
+        self, kind: str, cursor: str | None, limit: int, *, history: str | None = None
+    ) -> dict:
         self._check()
         if kind == "sessions":
             query = (
-                select(PlaybackSessionsRow, PlayableItemsRow, SourceAssetsRow)
+                select(
+                    PlaybackSessionsRow,
+                    PlayableItemsRow,
+                    SourceAssetsRow,
+                    MediaItemsRow.canonical_title,
+                )
                 .join(SourceAssetsRow, PlaybackSessionsRow.source_asset_id == SourceAssetsRow.id)
                 .join(PlayableItemsRow, SourceAssetsRow.playable_id == PlayableItemsRow.id)
+                .outerjoin(MediaItemsRow, PlayableItemsRow.parent_media_id == MediaItemsRow.id)
             )
-            if cursor:
-                if (
-                    not re.fullmatch(r"[1-9][0-9]{0,18}", cursor)
-                    or int(cursor) > 9223372036854775807
-                ):
-                    raise PlaybackError("invalid_cursor", 422)
-                query = query.where(PlaybackSessionsRow.first_ingest_ordinal < int(cursor))
-            rows = self.session.execute(
-                query.order_by(PlaybackSessionsRow.first_ingest_ordinal.desc()).limit(limit + 1)
-            ).all()
+            ordinal = PlaybackSessionsRow.first_ingest_ordinal
+            if history is not None:
+                ranked = _history_rows(history)
+                query = (
+                    query.join(ranked, ranked.c.session_id == PlaybackSessionsRow.id)
+                    .where(ranked.c.newest == 1)
+                    .add_columns(ranked.c.history_key, ranked.c.position_ms, ranked.c.duration_ms)
+                )
+                started = func.coalesce(PlaybackSessionsRow.started_at, "")
+                if cursor:
+                    parts = cursor.split(",")
+                    if (
+                        len(parts) != 3
+                        or parts[0] != history
+                        or (parts[1] and not re.fullmatch(UTC_PATTERN, parts[1]))
+                    ):
+                        raise PlaybackError("invalid_cursor", 422)
+                    stamp, before = parts[1], _session_ordinal(parts[2])
+                    query = query.where(
+                        (started < stamp) | ((started == stamp) & (ordinal < before))
+                    )
+                query = query.order_by(started.desc(), ordinal.desc())
+            else:
+                query = query.add_columns(
+                    literal(None), PlaybackSessionsRow.position_ms, PlaybackSessionsRow.duration_ms
+                )
+                if cursor:
+                    query = query.where(ordinal < _session_ordinal(cursor))
+                query = query.order_by(ordinal.desc())
+            rows = self.session.execute(query.limit(limit + 1)).all()
             items = [
                 {
                     "id": row.id,
@@ -522,22 +605,34 @@ class SqlAlchemyPlaybackRepository:
                     "playable_id": playable.id,
                     "identity_status": playable.identity_status,
                     "source": asset.provider,
+                    **_youtube_bookmark(asset),
                     "file_path": asset.file_path,
                     "state": row.state,
-                    "position_ms": row.position_ms,
-                    "duration_ms": row.duration_ms,
+                    **({"history_key": history_key} if history_key is not None else {}),
+                    "position_ms": position,
+                    "duration_ms": duration,
                     "active_time_ms": row.active_time_ms,
                     "completed": bool(row.completed),
                     "started_at": row.started_at,
+                    "playable_kind": playable.kind,
+                    "series_id": playable.parent_media_id,
+                    "series_title": series_title,
+                    "season_number": playable.season_number,
+                    "episode_number": playable.episode_number,
                     "ended_at": row.ended_at,
                     "first_ingest_ordinal": row.first_ingest_ordinal,
                     "diagnostics": list(self.checkpoint(row.id).projection.diagnostics),
                 }
-                for row, playable, asset in rows[:limit]
+                for row, playable, asset, series_title, history_key, position, duration in rows[
+                    :limit
+                ]
             ]
-            next_cursor = (
-                str(rows[limit - 1][0].first_ingest_ordinal) if len(rows) > limit else None
-            )
+            next_cursor = None
+            if len(rows) > limit:
+                edge = rows[limit - 1][0]
+                next_cursor = str(edge.first_ingest_ordinal)
+                if history is not None:
+                    next_cursor = f"{history},{edge.started_at or ''},{next_cursor}"
         else:
             query = (
                 select(MediaProgressRow, PlayableItemsRow, SourceAssetsRow)
@@ -573,6 +668,8 @@ class SqlAlchemyPlaybackRepository:
                     "completed": bool(row.completed),
                     "current_session_completed": bool(row.current_session_completed),
                     "last_session_id": row.last_session_id,
+                    "source": asset.provider,
+                    **_youtube_bookmark(asset),
                     "file_path": asset.file_path,
                     "updated_at": row.updated_at,
                 }
@@ -584,3 +681,46 @@ class SqlAlchemyPlaybackRepository:
                 else None
             )
         return {"items": items, "next_cursor": next_cursor}
+
+
+def _history_rows(source: str):
+    session = PlaybackSessionsRow
+    asset = SourceAssetsRow
+    key = case(
+        (
+            asset.provider.in_(("vlc", "mediamark")),
+            literal("file:") + asset.device_id + ":" + asset.source_key,
+        ),
+        (asset.provider == "youtube", literal("youtube:") + asset.source_key),
+        else_=literal("session:") + session.id,
+    )
+    newest = session.first_ingest_ordinal.desc()
+    bookmark_order = (session.position_ms.is_(None), newest)
+    rows = select(
+        session.id.label("session_id"),
+        key.label("history_key"),
+        func.row_number().over(partition_by=key, order_by=newest).label("newest"),
+        func.first_value(session.position_ms)
+        .over(partition_by=key, order_by=bookmark_order)
+        .label("position_ms"),
+        func.first_value(session.duration_ms)
+        .over(partition_by=key, order_by=bookmark_order)
+        .label("duration_ms"),
+    ).join(asset, session.source_asset_id == asset.id)
+    if source == "youtube":
+        rows = rows.where(asset.provider == "youtube")
+    elif source == "local":
+        rows = rows.where(asset.provider.in_(("vlc", "mediamark")))
+    return rows.subquery()
+
+
+def _youtube_bookmark(asset: SourceAssetsRow) -> dict[str, str]:
+    if asset.provider == "youtube" and re.fullmatch(r"[A-Za-z0-9_-]{11}", asset.source_key):
+        return {"youtube_video_id": asset.source_key}
+    return {}
+
+
+def _session_ordinal(value: str) -> int:
+    if not re.fullmatch(r"[1-9][0-9]{0,18}", value) or int(value) > 9223372036854775807:
+        raise PlaybackError("invalid_cursor", 422)
+    return int(value)

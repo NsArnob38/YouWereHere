@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useFormFocus } from "./formFeedback";
 import { Icon } from "./Icon";
+import { YouTubeConnection } from "./YouTubeConnection";
 import { disableVlc, enableVlc, getVlcStatus, setupAutomaticVlc, startAutomaticVlc,
   forgetAutomaticVlc, LocalApiError, type ApiConnection, type VlcStatus } from "./api";
 
@@ -84,7 +85,7 @@ export function Connections({ connection }: { connection: ApiConnection }) {
     {status?.setup_error && <p role="alert" className="mt-3">{errors[status.setup_error] ?? "Automatic setup needs attention. Complete setup again."}</p>}
     {automatic && <p className="mt-3 text-sm text-zinc-300">Automatic tracking: {status?.automatic_enabled ? "on" : "off"}. Saved password: {status?.credential_saved ? "yes" : "no"}.</p>}
     {status?.last_observed_at && <p className="mt-3 text-sm text-zinc-300">Last saved observation: {new Date(status.last_observed_at).toLocaleTimeString()}</p>}
-    <p role="status" className={message ? "mt-3" : "sr-only"}>{message}</p>
+    <p role="status" aria-label="VLC status" className={message ? "mt-3" : "sr-only"}>{message}</p>
     <p role="alert" className={errorMessage ? "mt-3" : "sr-only"}>{errorMessage}</p>
     {status?.enabled || status?.automatic_enabled ? <button disabled={busy} className="mt-5 rounded-lg border border-white/30 px-4 py-2"
       onClick={event => void operation(event.currentTarget, () => disableVlc(connection),
@@ -118,5 +119,6 @@ export function Connections({ connection }: { connection: ApiConnection }) {
       </form>}
     <p className="mt-6 text-sm text-zinc-300">Stopped playback preserves the last observed position. Use Resume in VLC on a saved file to open and verify its position. Completion is not inferred from stopping.</p>
     </div>
+    <YouTubeConnection key={connection.base_url} connection={connection} />
   </section>;
 }

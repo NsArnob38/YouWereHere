@@ -115,9 +115,21 @@ def test_normal_launch_reconnect_and_mediamark_restart(tmp_path):
                 wait_for(lambda: intake.page("progress", None, 50)["items"][0]["position_ms"] > 0)
                 row = intake.page("progress", None, 50)["items"][0]
                 assert row["title"] == media.name and row["file_path"] == str(media)
+                remote = VlcTransport(port, "synthetic-isolated-only")
+                try:
+                    pid = remote.read().process_id
+                    remote.command("pl_forcepause", pid)
+                    remote.command("seek", pid, val="23")
+                    wait_for(
+                        lambda: (
+                            intake.page("progress", None, 50)["items"][0]["position_ms"] == 23000
+                        )
+                    )
+                finally:
+                    remote.close()
                 with db.uow() as work:
                     target = replace(
-                        work.playback.resume_target(row["last_session_id"]), position_ms=23000
+                        work.playback.resume_target(row["last_session_id"]), position_ms=1000
                     )
                 result = automatic.resume(target)
                 assert abs(result["verified_position_ms"] - 23000) <= 2000
@@ -161,20 +173,13 @@ def test_normal_launch_reconnect_and_mediamark_restart(tmp_path):
                     local.close()
                     assert intake.page("progress", None, 50)["items"][0]["position_ms"] == 31000
                     assert len(intake.page("progress", None, 50)["items"]) == 1
-                    # A real paused->play activation must rotate VLC after MediaMark's epoch.
-                    remote.command("pl_forceresume", pid)
+                    # Pass an old position to verify that resume uses the saved MediaMark offset.
+                    result = automatic.resume(replace(target, source="mediamark"))
+                    assert abs(result["verified_position_ms"] - 31000) <= 2000
                     wait_for(
                         lambda: (
                             intake.page("progress", None, 50)["items"][0]["last_session_id"]
                             != native["session_id"]
-                        )
-                    )
-                    assert len(intake.page("progress", None, 50)["items"]) == 1
-                    # Explicit shared-bookmark handoff opens at MediaMark's 31-second mark.
-                    automatic.resume(replace(target, source="mediamark", position_ms=31000))
-                    wait_for(
-                        lambda: (
-                            intake.page("progress", None, 50)["items"][0]["position_ms"] >= 30000
                         )
                     )
                     assert local.list_files(None, 50)["items"][0]["position_ms"] >= 30000
@@ -188,10 +193,14 @@ def test_normal_launch_reconnect_and_mediamark_restart(tmp_path):
                     process = launch(False)  # HTTP in_play must open the Unicode URI itself.
 
                 # User-requested cold launch uses a synthetic launcher/config only.
+                with db.uow() as work:
+                    saved = work.playback.resume_target(row["last_session_id"]).position_ms
                 result = automatic.worker.resume(target, launch=launch_isolated)
-                assert abs(result["verified_position_ms"] - 23000) <= 2000
+                assert abs(result["verified_position_ms"] - saved) <= 2000
                 wait_for(lambda: automatic.status()["last_playback_state"] == "playing")
                 assert len(intake.page("sessions", None, 50)["items"]) >= 2
+                items = intake.page("sessions", None, 50, history="local")["items"]
+                assert len(items) == 1 and items[0]["file_path"] == str(media)
             finally:
                 automatic.shutdown()
         with Database(root) as db:

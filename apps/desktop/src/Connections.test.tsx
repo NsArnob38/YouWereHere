@@ -1,16 +1,52 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Connections } from "./Connections";
-import { disableVlc, enableVlc, getVlcStatus, setupAutomaticVlc, startAutomaticVlc, forgetAutomaticVlc, type VlcStatus } from "./api";
+import { apiGet, disableVlc, enableVlc, getVlcStatus, setupAutomaticVlc, startAutomaticVlc, forgetAutomaticVlc, type VlcStatus } from "./api";
 
 vi.mock("./api", async importOriginal => ({ ...await importOriginal<typeof import("./api")>(),
   disableVlc: vi.fn(), enableVlc: vi.fn(), getVlcStatus: vi.fn(), setupAutomaticVlc: vi.fn(),
-  startAutomaticVlc: vi.fn(), forgetAutomaticVlc: vi.fn() }));
+  startAutomaticVlc: vi.fn(), forgetAutomaticVlc: vi.fn(), apiGet: vi.fn() }));
 const connection = { base_url: "http://127.0.0.1:43123", token: "a".repeat(64) };
 const disabled: VlcStatus = { enabled: false, state: "disabled", error_code: null, port: 8080,
   last_observed_at: null, last_playback_state: null };
-beforeEach(() => vi.mocked(getVlcStatus).mockResolvedValue(disabled));
+beforeEach(() => {
+  vi.mocked(getVlcStatus).mockResolvedValue(disabled);
+  vi.mocked(apiGet).mockResolvedValue({ extension_id: null });
+});
 afterEach(() => vi.resetAllMocks());
+
+it("remembers a YouTube extension without displaying a pairing code", async () => {
+  const id = "a".repeat(32);
+  vi.mocked(apiGet).mockImplementation(async (_connection, path) =>
+    path.endsWith("/remember") ? { status: "approved" } : { extension_id: null });
+  render(<Connections connection={connection} />);
+  fireEvent.change(await screen.findByLabelText("Chrome extension ID"), { target: { value: id } });
+  fireEvent.click(screen.getByRole("button", { name: "Approve YouTube extension" }));
+  expect(await screen.findByText("Extension approved.")).toBeVisible();
+  expect(apiGet).toHaveBeenCalledWith(connection, "/api/v1/connectors/youtube/remember",
+    expect.any(AbortSignal), "POST", { extension_id: id });
+  fireEvent.click(screen.getByRole("button", { name: "Disconnect YouTube extension" }));
+  expect(await screen.findByText("YouTube extension disconnected.")).toBeVisible();
+  expect(screen.queryByLabelText("Pairing code")).toBeNull();
+});
+
+it("restores access to the bundled extension without an ID after disconnect", async () => {
+  const id = "a".repeat(32);
+  let connected = true;
+  vi.mocked(apiGet).mockImplementation(async (_connection, path) => {
+    if (path.endsWith("/disconnect")) connected = false;
+    if (path.endsWith("/connect")) connected = true;
+    return { extension_id: connected ? id : null, connected, bundled: true };
+  });
+  render(<Connections connection={connection} />);
+  const disconnect = await screen.findByRole("button", { name: "Disconnect YouTube extension" });
+  expect(screen.queryByLabelText("Chrome extension ID")).toBeNull();
+  fireEvent.click(disconnect);
+  fireEvent.click(await screen.findByRole("button", { name: "Allow Chrome connection" }));
+  expect(await screen.findByRole("button", { name: "Disconnect YouTube extension" })).toBeVisible();
+  expect(apiGet).toHaveBeenCalledWith(connection, "/api/v1/connectors/youtube/connect",
+    expect.any(AbortSignal), "POST");
+});
 
 it("is disabled until the user submits and clears the password immediately", async () => {
   render(<Connections connection={connection} />);
@@ -114,7 +150,7 @@ it("announces acknowledged setup without stealing focus from a later choice", as
   const outside = screen.getByRole("button", { name: "Outside connections" });
   outside.focus();
   await act(async () => complete());
-  expect(screen.getByRole("status")).toHaveTextContent("Automatic tracking set up.");
+  expect(screen.getByRole("status", { name: "VLC status" })).toHaveTextContent("Automatic tracking set up.");
   expect(outside).toHaveFocus();
 });
 
@@ -132,5 +168,5 @@ it.each([
   expect(await screen.findByRole("alert")).toHaveTextContent(error);
   expect(retry).toBeEnabled();
   expect(retry).toHaveFocus();
-  expect(screen.getByRole("status")).toBeEmptyDOMElement();
+  expect(screen.getByRole("status", { name: "VLC status" })).toBeEmptyDOMElement();
 });

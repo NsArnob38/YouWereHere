@@ -22,7 +22,7 @@ it("shows loading then truthful empty states", async () => {
   expect(screen.getByText("Loading saved progress…")).toBeInTheDocument();
   await act(async () => {});
   expect(screen.getByText("No saved progress yet.")).toBeInTheDocument();
-  expect(screen.getByText("No playback sessions yet.")).toBeInTheDocument();
+  expect(screen.getByText("Nothing played yet.")).toBeInTheDocument();
 });
 
 it("renders persisted position, active time and provisional identity", async () => {
@@ -51,9 +51,9 @@ it("paginates with accessible controls and cancels polling on unmount", async ()
   vi.mocked(getMediaPage).mockImplementation(async (_conn, _kind, cursor) => ({ items: [], next_cursor: cursor ? null : "cursor" }));
   const view = render(<Dashboard connection={connection} />);
   await act(async () => {});
-  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next page of recent sessions" })));
-  expect(getMediaPage).toHaveBeenCalledWith(connection, "sessions", "cursor", expect.any(AbortSignal));
-  expect(screen.getByRole("button", { name: "First page of recent sessions" })).toBeInTheDocument();
+  await act(async () => fireEvent.click(screen.getByRole("button", { name: "Next page of recently played" })));
+  expect(getMediaPage).toHaveBeenCalledWith(connection, "sessions", "cursor", expect.any(AbortSignal), "all");
+  expect(screen.getByRole("button", { name: "First page of recently played" })).toBeInTheDocument();
   view.unmount();
   const count = vi.mocked(getMediaPage).mock.calls.length;
   await act(async () => vi.advanceTimersByTime(5000));
@@ -87,14 +87,14 @@ it("opens the latest observed session details without claiming playback control"
 it("loads only the requested feed in dedicated history and progress views", async () => {
   const view = render(<Dashboard connection={connection} view="history" />);
   await act(async () => {});
-  expect(getMediaPage).toHaveBeenCalledWith(connection, "sessions", null, expect.any(AbortSignal));
+  expect(getMediaPage).toHaveBeenCalledWith(connection, "sessions", null, expect.any(AbortSignal), "all");
   expect(getMediaPage).not.toHaveBeenCalledWith(connection, "progress", null, expect.any(AbortSignal));
   expect(screen.queryByRole("heading", { name: "Saved progress" })).not.toBeInTheDocument();
   view.unmount(); vi.mocked(getMediaPage).mockClear();
   render(<Dashboard connection={connection} view="progress" />);
   await act(async () => {});
   expect(getMediaPage).toHaveBeenCalledWith(connection, "progress", null, expect.any(AbortSignal));
-  expect(getMediaPage).not.toHaveBeenCalledWith(connection, "sessions", null, expect.any(AbortSignal));
+  expect(getMediaPage).not.toHaveBeenCalledWith(connection, "sessions", null, expect.any(AbortSignal), "all");
 });
 
 it("does not invent a progress percentage without a known duration", async () => {

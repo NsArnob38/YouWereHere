@@ -94,6 +94,22 @@ def test_same_file_is_not_reenqueued_and_failure_never_claims_resume(target):
     assert "pl_forceresume" not in [name for name, _ in player.commands]
 
 
+def test_resume_rejects_position_reset_after_playback_restarts(target):
+    player = Player(target.source_key)
+    original = player.command
+
+    def command(name, pid, **parameters):
+        original(name, pid, **parameters)
+        if name == "pl_forceresume":
+            player.position = 0
+
+    player.command = command
+    with pytest.raises(VlcError, match="resume_unverified"):
+        VlcResume(timeout=0.02, interval=0.001).run(
+            player, target, local_uri(target), threading.Event()
+        )
+
+
 def test_disabled_control_cancellation_never_sends_commands(target):
     stopped = threading.Event()
     stopped.set()

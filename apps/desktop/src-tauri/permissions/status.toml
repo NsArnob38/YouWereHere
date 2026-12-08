@@ -17,3 +17,8 @@ commands.allow = ["restart_sidecar"]
 identifier = "allow-local-media"
 description = "Explicit media picker and backend-validated imported-file playback scope only."
 commands.allow = ["select_media_files", "select_media_folder", "prepare_media_file", "native_player_available", "native_pointer_activity", "native_player"]
+
+[[permission]]
+identifier = "allow-youtube-bookmark"
+description = "Open a validated YouTube video ID and saved timestamp in the default browser."
+commands.allow = ["open_youtube_bookmark"]

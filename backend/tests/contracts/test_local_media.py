@@ -16,7 +16,7 @@ from mediamark.connectors.vlc.normalizer import VlcNormalizer
 from mediamark.connectors.vlc.transport import Observation
 from mediamark.db.database import Database
 from mediamark.db.errors import StorageError
-from mediamark.db.models import PlayableItemsRow, PlaybackEventsRow
+from mediamark.db.models import PlayableItemsRow, PlaybackEventsRow, PlaybackSessionsRow
 from mediamark.domain.playback import PlaybackError
 from mediamark.ingestion.service import IntakeService
 from mediamark.local_media.contracts import ImportFiles, ObservationBody
@@ -60,7 +60,12 @@ def test_import_is_idempotent_no_history_until_observation_and_seek_not_maximum(
     assert intake.page("progress", None, 50)["items"] == []
     player = service.start(asset)
     service.observe(player["session_id"], sample(position=40000))
+    first = intake.page("sessions", None, 1, history="local")["items"][0]
     service.observe(player["session_id"], sample(1, 10000, kind="seek"))
+    items = intake.page("sessions", None, 50, history="local")["items"]
+    assert len(items) == 1
+    assert items[0]["history_key"] == first["history_key"]
+    assert items[0]["position_ms"] == 10000
     assert service.list_files(None, 50)["items"][0]["position_ms"] == 10000
     service.close()
     intake.replay()
@@ -213,6 +218,65 @@ def test_vlc_and_native_share_identity_device_and_latest_activation(setup):
     assert intake.page("progress", None, 50)["items"][0]["position_ms"] == 40000
 
 
+def test_history_uses_latest_exact_file_bookmark_and_can_open_vlc_only_file(setup, tmp_path):
+    db, intake, service, file = setup
+    with service.uow() as work:
+        device, connector = work.playback.local_connector("vlc", "127.0.0.1:8080", str(uuid4()))
+        work.commit()
+
+    def vlc_session(path, position):
+        normalizer = VlcNormalizer(device, connector, lambda: str(uuid4()))
+        event = normalizer.observe(
+            Observation("paused", file_key(str(path)), "1", position, 120000), 0, NOW
+        )[0]
+        intake.accept(event, device, connector, source_path=str(path))
+        return event.session_id
+
+    previous = vlc_session(file, 85000)
+    rewatch = vlc_session(file, 11000)
+    rows = intake.page("sessions", None, 50, history="local")["items"]
+    assert [(row["id"], row["position_ms"]) for row in rows] == [(rewatch, 11000)]
+    history_key = rows[0]["history_key"]
+    assert service.list_files(None, 50)["items"] == []
+    item = service.from_history(previous)
+    assert item["position_ms"] == 11000 and "file_path" not in item
+    assert service.from_history(previous)["id"] == item["id"]
+    assert len(intake.page("sessions", None, 50)["items"]) == 2
+    player = service.start(item["id"])
+    assert player["position_ms"] == 11000
+    service.observe(player["session_id"], sample(position=3000))
+    service.close()
+
+    alternate = tmp_path / "Alternate encode.mp4"
+    alternate.write_bytes(b"synthetic")
+    alternate_session = vlc_session(alternate, 50000)
+    with db.engine.connect() as connection:
+        alternate_asset = connection.scalar(
+            select(PlaybackSessionsRow.source_asset_id).where(
+                PlaybackSessionsRow.id == alternate_session
+            )
+        )
+    CatalogService(db.uow, intake.clock, intake.new_id).match(
+        alternate_asset, item["playable_id"], 0
+    )
+    with service.uow() as work:
+        assert work.playback.resume_target(previous).position_ms == 3000
+        assert work.playback.resume_target(alternate_session).position_ms == 50000
+    assert service.start(item["id"])["position_ms"] == 3000
+    page = intake.page("sessions", None, 1, history="local")
+    assert page["items"][0]["id"] == alternate_session
+    older = intake.page("sessions", page["next_cursor"], 1, history="local")
+    assert older["next_cursor"] is None
+    row = older["items"][0]
+    assert row["history_key"] == history_key
+    assert (row["id"], row["source"], row["position_ms"]) == (
+        player["session_id"],
+        "mediamark",
+        3000,
+    )
+    assert row["playable_id"] == page["items"][0]["playable_id"]
+
+
 def test_import_preserves_existing_confirmed_vlc_title(setup):
     db, intake, service, file = setup
     with service.uow() as work:
@@ -312,6 +376,9 @@ def test_local_api_scopes_sanitization_and_observations(setup):
                     assert (
                         await client.get(f"/api/v1/local-media/{uuid4()}/original")
                     ).status_code == 403
+                    assert (
+                        await client.post(f"/api/v1/local-playback/from-history/{uuid4()}")
+                    ).status_code == 403
                 if "local:play" in scopes:
                     asset = result.json()["items"][0]["id"]
                     original = f"/api/v1/local-media/{asset}/original"
@@ -327,6 +394,19 @@ def test_local_api_scopes_sanitization_and_observations(setup):
                     assert (await client.get("/api/v1/local-media")).json()["items"][0][
                         "position_ms"
                     ] == 7000
+                    history = f"/api/v1/local-playback/from-history/{body['session_id']}"
+                    assert (await client.post(history, json={"path": str(file)})).status_code == 422
+                    assert (await client.post(history)).json()["id"] == asset
+                    assert (
+                        await client.options(
+                            history,
+                            headers={
+                                "Origin": "http://tauri.localhost",
+                                "Access-Control-Request-Method": "POST",
+                                "Access-Control-Request-Headers": "authorization",
+                            },
+                        )
+                    ).status_code == 204
                     invalid = await client.post(
                         "/api/v1/local-media/import",
                         json={"files": [{"path": str(file), "title": True}], "kind": "movie"},

@@ -109,11 +109,17 @@ class IntakeService:
                 "ingest_ordinal": stored.ordinal,
             }
 
-    def page(self, kind: str, cursor: str | None, limit: int) -> dict:
+    def page(
+        self, kind: str, cursor: str | None, limit: int, *, history: str | None = None
+    ) -> dict:
         if kind not in {"sessions", "progress"} or not 1 <= limit <= 200:
             raise PlaybackError("invalid_query", 422)
+        if history is not None and (
+            kind != "sessions" or history not in {"all", "youtube", "local"}
+        ):
+            raise PlaybackError("invalid_query", 422)
         with self.uow() as work:
-            return work.playback.page(kind, cursor, limit)
+            return work.playback.page(kind, cursor, limit, history=history)
 
     def recover(self) -> None:
         with self.uow() as work:

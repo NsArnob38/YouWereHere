@@ -99,6 +99,26 @@ class LocalMediaService:
         with self.uow() as work:
             return work.local_media.list_files(cursor, limit)
 
+    def from_history(self, session: str):
+        with self.uow() as work:
+            target = work.playback.resume_target(session)
+        if target.source not in {"vlc", "mediamark"} or not target.file_path:
+            raise PlaybackError("local_path_unavailable", 409)
+        path = validated_file(target.file_path, target.source_key)
+        if path.suffix.lower() not in MEDIA_EXTENSIONS:
+            raise PlaybackError("unsupported_media_file", 422)
+        with self.lock, self.uow() as work:
+            device, connector = work.playback.local_connector(
+                "mediamark", "native", self.intake.new_id()
+            )
+            if device != target.device_id:
+                raise PlaybackError("resume_source_unavailable", 409)
+            item = work.local_media.from_history(
+                device, connector, target.source_key, str(path), self.intake.new_id
+            )
+            work.commit()
+            return item
+
     def groups(self, search, kind, cursor, limit):
         with self.uow() as work:
             return work.local_media.groups(search, kind, cursor, limit)

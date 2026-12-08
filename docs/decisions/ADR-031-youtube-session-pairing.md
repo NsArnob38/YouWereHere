@@ -1,0 +1,13 @@
+# ADR-031: Session-only YouTube pairing
+
+The desktop setup flow was superseded by [ADR-032](ADR-032-remembered-youtube-and-resume.md).
+
+2026-12-07. The first desktop pairing uses the existing ephemeral IPv4 listener. The user approves one exact unpacked Chrome extension ID in Connections and transfers a code to that extension. The code includes the local port, a random writer credential and the bound device and connector IDs. The desktop runtime token stays in MediaMark. The extension stores its grant only in extension session storage and requests the loopback host permission when the user pairs it. An explicit action starts collection for the selected YouTube tab. [Chrome extension requests](https://developer.chrome.com/docs/extensions/develop/concepts/network-requests)
+
+Only POST and its preflight for the existing playback-events route recognize the approved Chrome origin. The writer has no read or control grants. Intake checks the YouTube source and the bound device, connector and video ID before accepting evidence. Disconnect serializes with intake, disables the connector and recovers its open sessions while preserving progress. Backend startup disables stale YouTube connector leases. Reapproval keeps the same source identity and issues a fresh secret.
+
+The observer sends play, pause and seek evidence and closes known epochs. A runtime-only identifier binds queued work to the installed grant so a newer pairing cannot authorize stale observations. The isolated-world observer never receives the writer credential. The worker allows a bounded retry of the identical body on transport failure. The initial slice records unmatched YouTube entries and saves observed positions. Uninterrupted watch-time sampling, titles, resume links and reliable browser closure are separate acceptance work.
+
+This slice requires a fresh code after MediaMark or Chrome restarts. Automatic endpoint rediscovery and persistent pairing require a separate transport decision. The automated browser case uses a disposable Chrome profile and synthetic media to verify a real backend write, read denial, revoke and database reopen. An installed desktop and real watch-tab pairing demonstration remain open. [YouTube plan and setup](../planning/B060_YOUTUBE_PLAN.md)
+
+v0.4.5 adds a bounded optional title header on authenticated YouTube event submissions. The extension requires agreement between the watch container and tab title. The intake stores the title with the source observation as a provisional display label. Existing event bytes and duplicate semantics are unchanged, and previously selected catalog titles remain authoritative.

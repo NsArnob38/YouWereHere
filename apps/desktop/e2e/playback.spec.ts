@@ -505,7 +505,7 @@ test("synthetic playback survives service restart and is displayed through real 
     expect(credentialConnections).toBe(0);
     await page.screenshot({ path: resolve(repo, "runtime/evidence/frontend-connections.png"), fullPage: true });
     await page.getByRole("button", { name: "Home", exact: true }).click();
-    await expect(page.getByText("Observed playing time: 0:04")).toBeVisible();
+    await expect(page.getByText("Latest session playing time: 0:04")).toBeVisible();
     await expect(page.getByText("Unmatched · simulation · stopped")).toBeVisible();
     await stop(backend.child); backend = undefined;
     await expect(page.getByRole("button", { name: "Restart local service" })).toBeVisible({ timeout: 10000 });
@@ -590,7 +590,7 @@ test("dashboard visual states and navigation use explicit synthetic fixtures", a
   await expect(page.getByRole("heading", { name: "Playback history" })).toBeVisible();
   await expect(page.getByRole("region", { name: "Saved progress" })).toHaveCount(0);
   await page.getByRole("button", { name: "Saved progress", exact: true }).click();
-  await expect(page.getByRole("region", { name: "Recent sessions" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Recently played" })).toHaveCount(0);
   await page.getByRole("button", { name: "Home", exact: true }).click();
   await page.setViewportSize({ width: 480, height: 850 });
   await expect(page.getByRole("heading", { name: "Northbound", level: 2 })).toBeVisible();

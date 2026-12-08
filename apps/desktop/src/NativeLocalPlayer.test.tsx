@@ -88,3 +88,45 @@ it("restores the bookmark before recording and closes after saving", async () =>
   await vi.waitFor(() => expect(done).toHaveBeenCalledOnce());
   expect(order).toEqual(["seek", "capture", "pause", "capture", "bookmark close", "native close"]);
 });
+
+it("adds a subtitle from the player and switches the active track off and back on", async () => {
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  let track = -1;
+  let added = false;
+  let playing = false;
+  vi.mocked(startLocal).mockResolvedValue({ session_id: "subtitles-session", position_ms: 12_000, title: "Synthetic" });
+  vi.mocked(PlayerPublisher).mockImplementation(function () {
+    return { capture: vi.fn(), close: vi.fn().mockResolvedValue(undefined) } as unknown as PlayerPublisher;
+  });
+  vi.mocked(invoke).mockImplementation(async (name, args) => {
+    if (name === "native_player_available") return true;
+    const action = (args as { action: { kind: string; track?: number } }).action;
+    if (action.kind === "add_subtitle") {
+      if (!added) { added = true; track = 42; }
+      else return null;
+    }
+    if (action.kind === "select_subtitle") track = action.track!;
+    if (action.kind === "play") playing = true;
+    return { state: playing ? 3 : 0, position_ms: playing ? 12_000 : -1, duration_ms: 60_000,
+      seekable: true, rate: 1, subtitle_track: track,
+      subtitle_tracks: added ? [{ id: 42, name: "English.srt" }] : [] };
+  });
+  render(<LocalPlayerHost {...props} done={vi.fn()} />);
+  await screen.findByText("Ready. Press Play to resume.");
+  const add = screen.getByRole("button", { name: "Add subtitles" });
+  fireEvent.click(add);
+  await screen.findByText("Subtitle file added. Press Play to see it.");
+  expect(screen.getByText("0:12")).toBeVisible();
+  expect(startLocal).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Play" }));
+  const tracks = await screen.findByRole("combobox", { name: "Subtitle track" });
+  expect(tracks).toHaveValue("42");
+  fireEvent.change(tracks, { target: { value: "-1" } });
+  await vi.waitFor(() => expect(tracks).toHaveValue("-1"));
+  fireEvent.change(tracks, { target: { value: "42" } });
+  await vi.waitFor(() => expect(tracks).toHaveValue("42"));
+  fireEvent.click(add);
+  await vi.waitFor(() => expect(add).toBeEnabled());
+  expect(tracks).toHaveValue("42");
+  expect(startLocal).toHaveBeenCalledOnce();
+});

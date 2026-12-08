@@ -12,10 +12,14 @@ import uvicorn
 
 from mediamark.api.app import create_app
 from mediamark.api.security import Credential, SecurityPolicy
+from mediamark.api.youtube_pairing import YouTubePairing
 from mediamark.catalog.service import CatalogService
 from mediamark.connectors.vlc.automatic import AutomaticVlc
 from mediamark.connectors.vlc.worker import VlcConnection
+from mediamark.connectors.youtube_thumbnails import YouTubeThumbnails
+from mediamark.core.browser_bridge import ChromeBridge
 from mediamark.db.database import Database
+from mediamark.domain.playback import PlaybackError
 from mediamark.ingestion.service import IntakeService
 from mediamark.local_media.compatibility import AudioCompatibility
 from mediamark.local_media.service import LocalMediaService
@@ -38,6 +42,7 @@ class LocalService:
         self._socket = None
         self._connection = None
         self._local_media = None
+        self._browser_bridge = None
         try:
             intake = IntakeService(
                 self._database.uow,
@@ -50,6 +55,7 @@ class LocalService:
                     "vlc"
                 )  # Reset stale runtime leases before opt-in restore.
                 work.playback.disable_source("mediamark")
+                work.playback.disable_source("youtube")
                 work.commit()
             catalog = CatalogService(self._database.uow, intake.clock, intake.new_id)
             self._connection = AutomaticVlc(VlcConnection(intake), data_dir)
@@ -61,6 +67,13 @@ class LocalService:
                 self._socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             self._socket.bind(("127.0.0.1", 0))
             self.port = self._socket.getsockname()[1]
+            self._browser_bridge = ChromeBridge.installed(data_dir)
+            youtube = YouTubePairing(intake, self._browser_bridge)
+            try:
+                youtube.restore(self.port)
+            except (OSError, PlaybackError):
+                # A browser registration failure does not prevent local playback.
+                pass
             policy = SecurityPolicy(
                 port=self.port,
                 origin=origin,
@@ -87,6 +100,8 @@ class LocalService:
                     catalog=catalog,
                     connection=self._connection,
                     local_media=self._local_media,
+                    youtube=youtube,
+                    youtube_thumbnails=YouTubeThumbnails(data_dir),
                 ),
                 host="127.0.0.1",
                 port=self.port,
@@ -147,7 +162,11 @@ class LocalService:
         self._socket.close()
         if self._thread.is_alive():
             raise RuntimeError("api_shutdown_timeout")
-        self._database.close()
+        try:
+            if self._browser_bridge:
+                self._browser_bridge.close()
+        finally:
+            self._database.close()
 
     def __enter__(self) -> LocalService:
         return self
