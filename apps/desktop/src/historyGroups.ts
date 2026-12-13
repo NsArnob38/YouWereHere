@@ -75,6 +75,15 @@ function seasonOf(row: MediaRow, folder: ReturnType<typeof folderOf>) {
   return { number, show, seriesKey: `name:${show.toLowerCase()}` };
 }
 
+export function historyShow(row: MediaRow) {
+  if (row.series_id && row.series_title && row.playable_kind === "episode") {
+    return { key: "catalog:" + row.series_id, title: row.series_title };
+  }
+  const folder = folderOf(row.file_path);
+  const season = seasonOf(row, folder);
+  return folder.key && season ? { key: folder.key + ":" + season.seriesKey, title: season.show } : null;
+}
+
 function folders(rows: MediaRow[]): HistoryGroup[] {
   const results = [];
   const items = rows.map(row => ({ row, folder: folderOf(row.file_path) }));

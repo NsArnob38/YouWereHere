@@ -69,6 +69,11 @@ def test_single_installer_payload_relocates_and_reads_isolated_history(tmp_path)
             == hashlib.sha256(expected).digest()
         )
     assert list((extracted / "_internal").glob("python3*.dll"))
+    packaged_auth = extracted / "_internal" / "mediamark" / "core" / "supabase_public.json"
+    assert (
+        packaged_auth.read_bytes()
+        == (ROOT / "backend/mediamark/core/supabase_public.json").read_bytes()
+    )
     assert not list(extracted.rglob("*.sqlite3"))
     assert not list(extracted.rglob("vlc-automatic.json"))
     assert not list(extracted.rglob("ffmpeg*.exe"))  # Fixture generator is dev-only.
@@ -152,6 +157,14 @@ def test_single_installer_payload_relocates_and_reads_isolated_history(tmp_path)
             timeout=5,
         ) as client:
             assert client.get("/api/v1/ready").json()["status"] == "ready"
+            assert client.get("/api/v1/account").json() == {"state": "signed_out"}
+            preflight = client.options("/api/v1/account/google-start", headers={
+                "Origin": "http://tauri.localhost",
+                "Access-Control-Request-Method": "POST",
+                "Access-Control-Request-Headers": "authorization",
+            })
+            assert preflight.status_code == 204
+            assert preflight.headers["Access-Control-Allow-Methods"] == "POST"
             assert client.get("/api/v1/progress").json()["items"][0]["position_ms"] == 754000
             assert not client.get("/api/v1/connectors").json()["vlc"]["automatic_enabled"]
             assert client.get("/api/v1/connectors/youtube").json() == {"extension_id": None}
@@ -190,6 +203,11 @@ def test_single_installer_payload_relocates_and_reads_isolated_history(tmp_path)
                 "duration_ms": 60000,
                 "playback_rate": 1,
             }
+            browser_headers.update({
+                "X-MediaMark-YouTube-Channel": quote("@SyntheticChannel"),
+                "X-MediaMark-YouTube-Category": quote("Science & Technology"),
+                "X-MediaMark-YouTube-Description": quote("This documentary explores the deep ocean."),
+            })
             assert (
                 client.post("/api/v1/playback-events", json=event, headers=browser_headers)
             ).status_code == 201
@@ -221,6 +239,16 @@ def test_single_installer_payload_relocates_and_reads_isolated_history(tmp_path)
             history = client.get("/api/v1/sessions", params={"history": "youtube", "limit": 1})
             assert history.status_code == 200
             assert [row["id"] for row in history.json()["items"]] == [event["session_id"]]
+            assert history.json()["items"][0]["youtube_channel"] == "@SyntheticChannel"
+            assert history.json()["items"][0]["youtube_category"] == "Science & Technology"
+            assert history.json()["items"][0]["youtube_description"] == "This documentary explores the deep ocean."
+            category_history = client.get("/api/v1/youtube/category-history", params={"limit": 1})
+            assert category_history.status_code == 200
+            assert category_history.json()["next_cursor"] is None
+            category_video, = category_history.json()["items"]
+            assert category_video["youtube_video_id"] == "Fixture0001"
+            assert category_video["youtube_description"] == "This documentary explores the deep ocean."
+            assert "file_path" not in category_video and "diagnostics" not in category_video
             local_history = client.get("/api/v1/sessions", params={"history": "local"})
             assert local_history.status_code == 200
             assert all(

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import socket
+import sys
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
@@ -18,6 +19,7 @@ from mediamark.connectors.vlc.automatic import AutomaticVlc
 from mediamark.connectors.vlc.worker import VlcConnection
 from mediamark.connectors.youtube_thumbnails import YouTubeThumbnails
 from mediamark.core.browser_bridge import ChromeBridge
+from mediamark.core.supabase_auth import SupabaseAuth
 from mediamark.db.database import Database
 from mediamark.domain.playback import PlaybackError
 from mediamark.ingestion.service import IntakeService
@@ -87,6 +89,7 @@ class LocalService:
                             "connectors:write",
                             "playback:control",
                             "local:play",
+                            "account:manage",
                         }
                     ),
                 ),
@@ -102,6 +105,7 @@ class LocalService:
                     local_media=self._local_media,
                     youtube=youtube,
                     youtube_thumbnails=YouTubeThumbnails(data_dir),
+                    account=SupabaseAuth.installed(data_dir) if sys.platform == "win32" else None,
                 ),
                 host="127.0.0.1",
                 port=self.port,

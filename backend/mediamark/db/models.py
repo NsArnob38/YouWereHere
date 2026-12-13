@@ -1,4 +1,4 @@
-"""SQLAlchemy mappings for schema 0001; production DDL is owned by Alembic."""
+"""SQLAlchemy mappings for the local schema. Alembic owns production DDL."""
 
 from sqlalchemy import (
     CheckConstraint,
@@ -251,6 +251,9 @@ class SourceAssetsRow(Base):
     playable_id: Mapped[str] = mapped_column(Text, nullable=False)
     file_path: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    youtube_channel: Mapped[str | None] = mapped_column(Text, nullable=True)
+    youtube_category: Mapped[str | None] = mapped_column(Text, nullable=True)
+    youtube_description: Mapped[str | None] = mapped_column(Text, nullable=True)
     __table_args__ = (
         UniqueConstraint("connector_instance_id", "device_id", "source_key"),
         UniqueConstraint("id", "device_id", "connector_instance_id"),

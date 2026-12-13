@@ -279,15 +279,15 @@ test("Chrome automatic observer writes scoped events and rediscovers a replaced 
     expect(unapprovedPage.status).toBe(403);
     const results = await worker.evaluate(async ({ port, token, event, seek }) => {
       const send = (globalThis as typeof globalThis & { sendPlaybackEvent:
-        (port: number, token: string, body: string, title?: string) => Promise<number> }).sendPlaybackEvent;
+        (port: number, token: string, body: string, labels?: { title: string }) => Promise<number> }).sendPlaybackEvent;
       const body = JSON.stringify(event);
       const rejectedDestination = await send(0, token, body).then(() => false, () => true);
       const accepted = await send(port, token, body);
       const duplicated = await send(port, token, body);
       const wrongCredential = await send(port, "0".repeat(64), body);
       const wrongSource = await send(port, token, JSON.stringify({ ...seek, source: "vlc" }));
-      const acceptedSeek = await send(port, token, JSON.stringify(seek), "Previously saved clip");
-      const duplicateWithOtherTitle = await send(port, token, JSON.stringify(seek), "Wrong retry title");
+      const acceptedSeek = await send(port, token, JSON.stringify(seek), { title: "Previously saved clip" });
+      const duplicateWithOtherTitle = await send(port, token, JSON.stringify(seek), { title: "Wrong retry title" });
       const progressRead = await fetch(`http://127.0.0.1:${port}/api/v1/progress`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -310,9 +310,23 @@ test("Chrome automatic observer writes scoped events and rediscovers a replaced 
       route.fulfill({ contentType: "audio/wav", body: silentWav() }));
     await context.route(`https://www.youtube.com/watch?v=${nextId}`, route => route.fulfill({
       contentType: "text/html; charset=utf-8",
-      body: `<title>Playback café &amp; 猫 - YouTube</title><ytd-watch-flexy video-id="${nextId}"><div id="movie_player">
+      body: `<title>Playback café &amp; 猫 - YouTube</title>
+        <meta property="og:url" content="https://www.youtube.com/watch?v=${nextId}&amp;feature=share">
+        <ytd-watch-flexy video-id="${nextId}"><div id="movie_player">
         <video class="html5-main-video" src="/media-probe-fixture.wav"></video></div>
-        <ytd-watch-metadata><h1>Playback café &amp; 猫</h1></ytd-watch-metadata></ytd-watch-flexy>`,
+        <ytd-watch-metadata><h1>Playback café &amp; 猫</h1>
+          <ytd-video-owner-renderer id="owner"></ytd-video-owner-renderer>
+        </ytd-watch-metadata></ytd-watch-flexy>
+        <script>
+          window.ytInitialPlayerResponse = {
+            videoDetails: { videoId: "${firstId}" },
+            microformat: { playerMicroformatRenderer: { category: "Unrelated category" } }
+          };
+          document.querySelector("#movie_player").getPlayerResponse = () => ({
+            videoDetails: { videoId: "${nextId}", shortDescription: "A documentary about a forgotten archaeological site." },
+            microformat: { playerMicroformatRenderer: { category: "Science & Technology" } }
+          });
+        </script>`,
     }));
     const page = context.pages()[0];
     const pageSession = await context.newCDPSession(page);
@@ -345,12 +359,31 @@ test("Chrome automatic observer writes scoped events and rediscovers a replaced 
     expect(pausedPosition).toBeGreaterThanOrEqual(150);
     await expect.poll(async () => {
       const response = await fetch(base + "/api/v1/progress", { headers: desktopHeaders });
+      return (await response.json()).items.find((row: { youtube_video_id: string }) =>
+        row.youtube_video_id === nextId)?.position_ms;
+    }).toBe(pausedPosition);
+    await page.locator("ytd-video-owner-renderer").evaluate(owner => {
+      const name = document.createElement("div");
+      name.id = "channel-name";
+      const link = document.createElement("a");
+      link.href = "https://www.youtube.com/channel/UCFixtureChannelHandle";
+      link.textContent = "Fixture channel";
+      name.append(link);
+      owner.append(name);
+    });
+    await expect.poll(async () => {
+      const response = await fetch(base + "/api/v1/progress", { headers: desktopHeaders });
       const body = await response.json() as { items: { position_ms: number; title: string; source: string }[] };
       return body.items.sort((a, b) => a.position_ms - b.position_ms);
     }).toMatchObject([
-      { position_ms: pausedPosition, title: "Playback café & 猫", source: "youtube", youtube_video_id: nextId },
+      { position_ms: pausedPosition, title: "Playback café & 猫", source: "youtube", youtube_video_id: nextId,
+        youtube_channel: "Fixture channel", youtube_category: "Science & Technology" },
       { position_ms: 42000, title: "Previously saved clip", source: "youtube", youtube_video_id: firstId },
     ]);
+    const metadataHistory = await fetch(base + "/api/v1/sessions?history=youtube", { headers: desktopHeaders });
+    expect((await metadataHistory.json()).items).toEqual(expect.arrayContaining([expect.objectContaining({
+      youtube_video_id: nextId, youtube_description: "A documentary about a forgotten archaeological site.",
+    })]));
     const extensions = await context.newPage();
     await extensions.goto("chrome://extensions/");
     await extensions.locator("extensions-toolbar #devMode").click();

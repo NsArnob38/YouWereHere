@@ -18,10 +18,10 @@ from mediamark.ingestion.events import PlaybackEventV1
 from mediamark.ingestion.service import IntakeService
 
 
-def _observed_title(encoded: str | None) -> str | None:
+def _observed_title(encoded: str | None, limit: int = 256) -> str | None:
     if (
         not encoded
-        or len(encoded) > 3072
+        or len(encoded) > limit * 12
         or not re.fullmatch(r"(?:[A-Za-z0-9_.!~*'()-]|%[0-9a-fA-F]{2})+", encoded)
     ):
         return None
@@ -31,7 +31,7 @@ def _observed_title(encoded: str | None) -> str | None:
         return None
     if (
         not title
-        or len(title) > 256
+        or len(title) > limit
         or any(unicodedata.category(char) in {"Cc", "Cf"} for char in title)
     ):
         return None
@@ -106,7 +106,9 @@ class YouTubePairing:
         }
 
     def accept(
-        self, event: PlaybackEventV1, credential: Credential, encoded_title: str | None = None
+        self, event: PlaybackEventV1, credential: Credential, encoded_title: str | None = None,
+        encoded_channel: str | None = None, encoded_category: str | None = None,
+        encoded_description: str | None = None,
     ) -> dict:
         with self._lock:
             if (
@@ -118,9 +120,14 @@ class YouTubePairing:
                 or event.connector_instance_id != credential.connector_instance_id
             ):
                 raise PlaybackError("connector_denied", 403)
-            title = _observed_title(encoded_title) if event.event_type != "disconnect" else None
+            title, channel, category = (
+                (None, None, None) if event.event_type == "disconnect" else
+                tuple(_observed_title(value) for value in (encoded_title, encoded_channel, encoded_category))
+            )
+            description = _observed_title(encoded_description, 160) if event.event_type != "disconnect" else None
             return self._intake.accept(
-                event, event.device_id, event.connector_instance_id, display_label=title
+                event, event.device_id, event.connector_instance_id, display_label=title,
+                youtube_channel=channel, youtube_category=category, youtube_description=description,
             )
 
     def disconnect(self) -> None:

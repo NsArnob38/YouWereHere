@@ -120,3 +120,7 @@ B-052 dock edge correction shipped locally in v0.4.3. The installed Windows clip
 The v0.4.13 follow-up consolidates History and Home activity before pagination. A local file shares its bookmark between MediaMark and VLC, and a YouTube video shares its bookmark across extension reconnections. See [ADR-037](../decisions/ADR-037-one-history-item-per-media.md).
 
 The v0.4.14 local player follow-up adds native SRT/VTT selection and a track selector under FR-025. See [ADR-038](../decisions/ADR-038-native-player-subtitles.md).
+
+B-084 / FR-029 covers the startup welcome on Windows, offline guest entry, Google sign-in, existing email sign-in and device sign-out. Hosted end-to-end Google acceptance requires enabling the provider as documented in [ADR-043](../decisions/ADR-043-startup-account-choice.md).
+
+B-085 / FR-030 adds the Windows Profile Taste Wall and local YouTube channel/category capture. [ADR-044](../decisions/ADR-044-profile-taste-wall.md)

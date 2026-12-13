@@ -1,7 +1,8 @@
-export type IconName = "home" | "library" | "history" | "play" | "pause" | "skip-back" | "skip-forward" | "volume" | "expand" | "collapse" | "speed" | "captions" | "connections" | "search" | "arrow" | "shield" | "folder" | "check" | "clock" | "film";
+export type IconName = "home" | "library" | "history" | "play" | "pause" | "skip-back" | "skip-forward" | "volume" | "expand" | "collapse" | "speed" | "captions" | "connections" | "search" | "arrow" | "shield" | "folder" | "check" | "clock" | "film" | "profile";
 
 const paths: Record<IconName, string> = {
   home: "m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1Z",
+  profile: "M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21v-2a8 6 0 0 1 16 0v2",
   library: "M4 4h5v16H4zM9 4h5v16H9zM17 4l4 15-4 1-4-15",
   history: "M3 11a9 9 0 1 1 2.6 7M3 4v7h7M12 7v5l3 2",
   play: "m8 4 12 8-12 8Z",

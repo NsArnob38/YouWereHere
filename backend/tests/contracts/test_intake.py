@@ -274,7 +274,7 @@ def test_history_filters_before_paging_by_session_date_and_keeps_default_order(s
 
 
 def test_youtube_history_has_one_bookmark_per_video_across_connections(setup):
-    _, intake = setup
+    db, intake = setup
     sessions = []
     for video, position in (
         ("Fixture0001", 85000),
@@ -295,7 +295,10 @@ def test_youtube_history_has_one_bookmark_per_video_across_connections(setup):
                 "position_ms": position,
             }
         )
-        intake.accept(event, DEVICE, connector)
+        intake.accept(
+            event, DEVICE, connector, display_label=video if position else None,
+            youtube_category="Education" if position == 85000 else None,
+        )
         sessions.append(event.session_id)
     page = intake.page("sessions", None, 1, history="youtube")
     row = page["items"][0]
@@ -309,6 +312,24 @@ def test_youtube_history_has_one_bookmark_per_video_across_connections(setup):
     assert [(row["id"], row["position_ms"]) for row in tail["items"]] == [(sessions[1], 41000)]
     assert tail["next_cursor"] is None
     assert len(intake.page("sessions", None, 5)["items"]) == 4
+    connector = str(uuid4())
+    intake.provision(DEVICE, connector, "youtube")
+    new_row = PlaybackEventV1.model_validate(REFERENCE[0] | {
+        "session_id": str(uuid4()), "event_id": str(uuid4()), "connector_instance_id": connector,
+        "source": "youtube", "source_item_key": "Fixture0003", "position_ms": None,
+    })
+    intake.accept(new_row, DEVICE, connector)
+    with db.uow() as work:
+        category_page = work.playback.youtube_category_history(None, 1)
+        assert category_page["next_cursor"] == "Fixture0001"
+        assert [
+            (item["youtube_video_id"], item["title"], item["first_ingest_ordinal"])
+            for item in category_page["items"]
+        ] == [("Fixture0001", "Fixture0001", 3)]
+        assert category_page["items"][0]["youtube_category"] == "Education"
+        category_tail = work.playback.youtube_category_history(category_page["next_cursor"], 2)
+        assert [item["youtube_video_id"] for item in category_tail["items"]] == ["Fixture0002", "Fixture0003"]
+        assert category_tail["next_cursor"] is None
 
 
 def test_http_intake_read_scopes_redaction_and_queries(setup):
@@ -345,6 +366,11 @@ def test_http_intake_read_scopes_redaction_and_queries(setup):
             )
             assert invalid.status_code == 422 and "synthetic-private" not in invalid.text
             assert (await client.get("/api/v1/sessions")).json()["items"][0]["position_ms"] == 0
+            assert (await client.get("/api/v1/youtube/category-history")).json() == {
+                "items": [], "next_cursor": None,
+            }
+            for suffix in ("?limit=201", "?cursor=bad", "?limit=1&limit=2", "?extra=1"):
+                assert (await client.get("/api/v1/youtube/category-history" + suffix)).status_code == 422
             for suffix in (
                 "?limit=0",
                 "?limit=201",
@@ -368,6 +394,7 @@ def test_http_intake_read_scopes_redaction_and_queries(setup):
             headers={"Authorization": "Bearer " + "a" * 64},
         ) as client:
             assert (await client.get("/api/v1/sessions")).status_code == 403
+            assert (await client.get("/api/v1/youtube/category-history")).status_code == 403
             assert (
                 await client.post("/api/v1/playback-events", json=REFERENCE[1])
             ).status_code == 403

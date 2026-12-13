@@ -87,10 +87,11 @@ def validate_database() -> None:
     reject(playable_sql, ("p5", "episode", "series", "Missing numbering", None, 2, "confirmed", now))
     reject("UPDATE media_items SET kind='movie' WHERE id='series'")
     reject("UPDATE playable_items SET parent_media_id='movie' WHERE id='p'")
-    db.execute("INSERT INTO source_assets VALUES ('a','d','c','simulation','synthetic-001','p',NULL,NULL)")
-    reject("INSERT INTO source_assets VALUES ('a2','d','c','simulation','synthetic-001','p',NULL,NULL)")
-    reject("INSERT INTO source_assets VALUES ('a3','d','c2','simulation','synthetic-003','p',NULL,NULL)")
-    reject("INSERT INTO source_assets VALUES ('a4','d','c','vlc','synthetic-004','p',NULL,NULL)")
+    assets = "INSERT INTO source_assets (id,device_id,connector_instance_id,provider,source_key,playable_id) VALUES "
+    db.execute(assets + "('a','d','c','simulation','synthetic-001','p')")
+    reject(assets + "('a2','d','c','simulation','synthetic-001','p')")
+    reject(assets + "('a3','d','c2','simulation','synthetic-003','p')")
+    reject(assets + "('a4','d','c','vlc','synthetic-004','p')")
     session_sql = """INSERT INTO playback_sessions
         (id,device_id,connector_instance_id,source_asset_id,state,first_ingest_ordinal)
         VALUES (?,?,?,?,?,?)"""

@@ -45,3 +45,6 @@ These decisions establish the Phase 1 design baseline; implementation evidence i
 | [036](ADR-036-play-local-history.md) | Exact-file bookmarks and playback from local History |
 | [037](ADR-037-one-history-item-per-media.md) | One History entry and current bookmark per exact file or YouTube video |
 | [038](ADR-038-native-player-subtitles.md) | Local subtitle files and track selection in the native player |
+| [042](ADR-042-optional-app-account.md) | Optional Supabase sign-in on Windows |
+| [043](ADR-043-startup-account-choice.md) | Startup welcome, offline guest entry and Google sign-in |
+| [044](ADR-044-profile-taste-wall.md) | Read-only Taste Wall and optional YouTube watch-page labels |

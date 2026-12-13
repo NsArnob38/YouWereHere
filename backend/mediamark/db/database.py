@@ -134,7 +134,7 @@ class Database:
                 else:
                     view.mutation()
 
-            if current is None:
+            if current != HEAD:
                 if existed:
                     snapshot(
                         self.path, self.directory / "backups" / f"pre-{HEAD}-{uuid4().hex}.sqlite3"

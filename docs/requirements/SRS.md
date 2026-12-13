@@ -140,3 +140,13 @@ NFR-006 and FR-020 player layout follow-up: keep playback timing, seek, speed, s
 FR-020/023 native continuation: when a compatible x64 libVLC runtime is available, allow the main Windows player to open an imported original, render inside its own surface, and publish observed progress with the existing playback contract. Provide a compatibility path and validate save/restore across native lifetimes. See [ADR-030](../decisions/ADR-030-native-player-in-main-window.md).
 
 FR-025 native-player subtitle follow-up (v0.4.14). The playback dock opens a local SRT or VTT file for the active player and offers track selection and Subtitles off. See [ADR-038](../decisions/ADR-038-native-player-subtitles.md).
+
+## FR-029 Optional MediaMark account
+
+Windows shows the welcome screen at startup. Users can continue offline as guests, sign in through Google in their system browser, or sign in to an existing email account. A verified session opens the same local workspace. Users can return to the welcome screen to verify a saved sign-in or sign out on that device. Device secure storage protects saved refresh tokens. See [ADR-043](../decisions/ADR-043-startup-account-choice.md).
+
+## FR-030 Profile Taste Wall
+
+Windows Profile summarizes recently watched shows, YouTube channels and video types from distinct device-local history items. Channel and category labels appear when the enabled extension observes them. The wall displays activity without playback or media links. See [ADR-044](../decisions/ADR-044-profile-taste-wall.md).
+
+The YouTube categories tab groups the entire YouTube history saved locally in MediaMark. Topic bars show one main topic per distinct video and groups expand to show saved titles. A locally estimated topic is labeled as estimated. Videos with insufficient evidence appear as Uncategorized. Documentary and conspiracy or mystery breakdowns show subjects independently of the main-topic counts and identify fact-checks when metadata supports that label.

@@ -281,3 +281,43 @@ Validation passed in 401 backend unit and contract cases, 94 frontend unit cases
 MediaMark v0.4.14 adds a subtitle picker and track selector to the native playback dock, including fullscreen. Local SRT and VTT tracks apply to the current playback session. See [ADR-038](../decisions/ADR-038-native-player-subtitles.md).
 
 TypeScript, 95 frontend unit tests, nine Rust tests including the isolated libVLC subtitle test, two focused browser tests, strict Clippy and the read-only installer smoke test passed. An isolated libVLC frame-capture check also detected rendered caption pixels on generated video. The stable Windows installer was built and verified. The installed user copy was untouched.
+
+## 2026-12-12 Windows account sign-in
+
+Windows v0.4.15 adds optional email account creation, sign-in, saved session verification and device sign-out with the hosted MediaMark Supabase project. Refresh tokens are kept in Windows Credential Manager. Account setup is documented in [the Supabase guide](../development/SUPABASE_SETUP.md) and [ADR-042](../decisions/ADR-042-optional-app-account.md). Existing local profiles and playback remain available.
+
+Validation passed in 403 backend cases, 97 React unit cases, two browser accessibility cases, and the frozen Windows installer payload test. The hosted project advertises email signup and requires confirmation. The user's live email confirmation and sign-in, profile linking and bookmark synchronization remain unverified.
+
+## 2026-12-12 Startup welcome and Google sign-in
+
+Moved account entry to the startup welcome on Windows, with offline guest entry, the Google browser flow, existing email sign-in and saved account continuation. Windows Connections remains the place for player integrations. [ADR-043](../decisions/ADR-043-startup-account-choice.md) records the callback and device credential handling. The hosted project's public settings currently show Google disabled. [Supabase setup](../development/SUPABASE_SETUP.md) lists the one-time configuration steps.
+
+Packaged Windows 0.4.16. Validation covered 405 backend unit/contract cases, 100 React cases, six accessibility and seven playback browser cases, the Windows installer payload check. Google exchanges used synthetic browser callbacks. Hosted Google sign-in and the Windows installer upgrade still required verification at this point.
+
+Windows 0.4.17 fixes the local service's CORS preflight allowlist for account writes. The allowlist accepts only the known account operations from the desktop origin. The subsequent request still requires the account scope and a runtime credential. Regression coverage verifies the sign-in, refresh, sign-out and Google routes with browser preflight headers, including the installer payload. A hosted check confirmed that Supabase directs the browser to Google's sign-in page with the configured project callback.
+
+## 2026-12-12 Desktop Profile Taste Wall
+
+Windows 0.4.18 adds a read-only Profile with Shows, YouTube channels and Video types. It counts distinct recent items per source and can be entered from the sidebar or avatar. The updated Chrome extension supplies channel handles and reported categories when available. Database revision `0002` preserves earlier activity and adds optional fields for those labels. The wall uses device-local history. [ADR-044](../decisions/ADR-044-profile-taste-wall.md)
+
+Validation passed in 432 backend unit, contract and migration cases, 101 desktop unit cases, six accessibility browser cases and two Chrome extension browser cases. The extension browser fixture exercised channel and category capture through the playback API. Live YouTube markup and the user's installed setup still need acceptance.
+
+## 2026-12-12 Midnight welcome screen
+
+Windows 0.4.19 uses the user's selected Midnight design. The split layout becomes a single column in narrow windows. The existing Google, guest, email and saved-account actions remain available. Browser tests verify first launch, keyboard guest entry, 320-pixel reflow and decoding of the locally bundled artwork and Google mark.
+
+## 2026-12-12 Taste Mosaic
+
+Windows 0.4.20 applies the selected Mosaic layout to Profile. Two featured show tiles use a local decorative landscape, channel handles use colored cards, and video types show counts in compact rows. The responsive layout stacks the shelves in narrow windows. [ADR-044](../decisions/ADR-044-profile-taste-wall.md)
+
+Windows 0.4.21 centers the profile mark in its round top-bar button. The browser regression measures the glyph against the button at 1280- and 320-pixel widths.
+
+YouTube extension development build 0.3.5 supports absolute and legacy watch-owner links and saves late channel metadata while a watched video remains paused. Taste Wall adds category bars using provider labels or clearly marked offline title estimates. Existing titles can contribute immediately in a desktop development build. Old videos without owner metadata acquire channel labels on a later observation. [ADR-044](../decisions/ADR-044-profile-taste-wall.md)
+
+Windows 0.4.22 includes the category bars and extension 0.3.5 in the stable installer. The channel shelf displays the three highest counts from the recent history sample. A unit test verifies the cap, ordering and recency tie-break.
+
+Windows 0.4.23 includes extension 0.3.6, which also reads the video-ID-matched category already available in the YouTube player. It keeps the existing watch-page metadata route and sends only the category label from the player. A Chrome regression verifies a current-player category when the page has no genre tag and the initial player response belongs to another video. The desktop adds specific title and channel-handle signals for estimates. The stable installer payload test passed.
+
+Windows 0.4.24 adds 20 general YouTube topics plus Conspiracy & Mystery, a Documentary subject breakdown, and fact-check labels. Classification uses existing saved titles and optionally a 160-character description excerpt from the matching player response. Migration `0003` preserves prior history and credentials. Extension 0.3.7 carries the excerpt in optional observation metadata while the event body stays on v1. Both earlier database revisions passed upgrade checks, and the extracted installer payload saved and returned an excerpt through scoped YouTube history.
+
+Windows 0.4.25 consolidates Topics, Documentaries and Conspiracy & Mystery under Profile's YouTube categories tab. It pages through all locally saved videos, deduplicates rewatches by YouTube ID, retains old metadata after re-pairing, and expands each group into a newest-first title list. The overview keeps its recent shelves. The installer payload test verified category history from the packaged local service. [ADR-044](../decisions/ADR-044-profile-taste-wall.md)

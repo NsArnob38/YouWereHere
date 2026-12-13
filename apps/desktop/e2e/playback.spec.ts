@@ -46,6 +46,7 @@ test("H264 and EAC3 imports prepare AAC audio and decode with the original bookm
       } finally { closeSync(fd); }
     });
     await page.goto("/");
+    await page.getByRole("button", { name: "Continue as guest" }).click();
     await page.getByRole("button", { name: "Library", exact: true }).click();
     await page.getByRole("button", { name: "Open Synthetic EAC3", exact: true }).click();
     await page.getByRole("button", { name: "Play here", exact: true }).click();
@@ -105,7 +106,8 @@ test("on-demand compatibility opens, seeks and restores a long file without full
         return { phase: "ready", error_code: null };
       } };
     }, connection);
-    await page.goto("/"); await page.getByRole("button", { name: "Library", exact: true }).click();
+    await page.goto("/");
+    await page.getByRole("button", { name: "Continue as guest" }).click(); await page.getByRole("button", { name: "Library", exact: true }).click();
     await page.getByRole("button", { name: "Open Synthetic long file", exact: true }).click();
     const video = page.locator("video"), started = performance.now();
     await page.getByRole("button", { name: "Play here", exact: true }).click();
@@ -215,6 +217,7 @@ test("imported local media decodes in the app and persists pause/seek across reo
       await route.fulfill({ status: match ? 206 : 200, contentType: "audio/wav", headers: { "Accept-Ranges": "bytes", ...(match ? { "Content-Range": `bytes ${start}-${end}/${audio.length}` } : {}) }, body: audio.subarray(start, end + 1) });
     });
     await page.goto("/");
+    await page.getByRole("button", { name: "Continue as guest" }).click();
     await page.getByRole("button", { name: "Library", exact: true }).click();
     await page.getByRole("button", { name: "Add local files", exact: true }).click();
     await page.getByLabel("Title 1", { exact: true }).fill("My generated movie");
@@ -388,7 +391,8 @@ test("show cards open season details and next episode saves before crossing epis
       await route.fulfill({ status: match ? 206 : 200, contentType: "audio/wav", headers: { "Accept-Ranges": "bytes", ...(match ? { "Content-Range": `bytes ${start}-${end}/${audio.length}` } : {}) }, body: audio.subarray(start, end + 1) });
     });
     await page.setViewportSize({ width: 1600, height: 1000 });
-    await page.goto("/"); await page.getByRole("button", { name: "Library", exact: true }).click();
+    await page.goto("/");
+    await page.getByRole("button", { name: "Continue as guest" }).click(); await page.getByRole("button", { name: "Library", exact: true }).click();
     await expect(page.locator(".poster-card")).toHaveCount(8);
     await expect(page.locator(".library-browser").getByText("Aurora — S01E01", { exact: true })).toHaveCount(0);
     await page.screenshot({ path: resolve(repo, "runtime/evidence/library-shelf.png"), fullPage: true });
@@ -445,6 +449,7 @@ test("folder review cleans names and persists multiple seasons in numeric order"
         : command === "select_media_folder" ? { files, skipped: 1, truncated: false } : { phase: "ready", error_code: null } };
     }, { connection: backend.connection, files });
     await page.goto("/");
+    await page.getByRole("button", { name: "Continue as guest" }).click();
     await page.getByRole("button", { name: "Library", exact: true }).click();
     await page.getByRole("button", { name: "Add folder", exact: true }).click();
     await expect(page.getByRole("heading", { name: "Review selected files", exact: true })).toBeFocused();
@@ -461,6 +466,7 @@ test("folder review cleans names and persists multiple seasons in numeric order"
     await expect(page.locator(".episode-list h4")).toHaveText([
       "Neon Genesis Evangelion — S01E02", "Neon Genesis Evangelion — S01E10", "Neon Genesis Evangelion — S02E01"]);
     await page.reload();
+    await page.getByRole("button", { name: "Continue as guest" }).click();
     await page.getByRole("button", { name: "Library", exact: true }).click();
     await expect(page.getByRole("button", { name: "Open Neon Genesis Evangelion", exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Open Neon Genesis Evangelion", exact: true }).click();
@@ -491,6 +497,7 @@ test("synthetic playback survives service restart and is displayed through real 
         ? target.testConnection : { phase: "ready", error_code: null } };
     }, backend.connection);
     await page.goto("/");
+    await page.getByRole("button", { name: "Continue as guest" }).click();
     await expect(page.getByText("12:34", { exact: true })).toHaveCount(2);
     await new Promise<void>(resolve => wrongOwner.listen(0, "127.0.0.1", resolve));
     await page.getByRole("button", { name: "Connections", exact: true }).click();
@@ -577,6 +584,7 @@ test("dashboard visual states and navigation use explicit synthetic fixtures", a
   });
   await page.setViewportSize({ width: 1440, height: 1050 });
   await page.goto("/");
+  await page.getByRole("button", { name: "Continue as guest" }).click();
   await expect(page.getByRole("heading", { name: "Northbound", level: 2 })).toBeVisible();
   await expect(page.getByRole("region", { name: "Saved progress" }).locator(".media-card")).toHaveCount(4);
   expect(resumes).toHaveLength(0);

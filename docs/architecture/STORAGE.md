@@ -1,6 +1,6 @@
 # Local storage, migrations and recovery — B-013
 
-The backend now owns a local SQLite database with SQLAlchemy 2 mappings, guarded Alembic revision `0001`, a device repository/Unit of Work, and verified backup-to-new-copy recovery. No event ingestion, catalog API, playback reducer, provider or backup UI is implemented.
+The backend uses local SQLite with SQLAlchemy 2 mappings, guarded Alembic migrations, a Unit of Work and verified backup-to-new-copy recovery.
 
 ## Location and ownership
 
@@ -14,13 +14,13 @@ The file is not encrypted. Normal Windows profile permissions apply. Credentials
 
 1. Validate the local root, create it if needed, acquire the lease, and reject a symbolic-link database file. If the main database is missing but WAL/SHM/journal files remain, preserve them and refuse startup instead of creating an empty replacement.
 2. For an existing file, open with SQLite `mode=rw` without creating another file. SQLite may recover an abandoned transaction journal; then run full integrity/FK checks and verify the recorded revision and schema objects. No application DML/DDL runs during this preflight. Corrupt, foreign unversioned, unknown/newer or altered schemas fail closed.
-3. An empty/new database is eligible for `0001`. If a file already exists, create and verify a consistent pre-upgrade backup first. If backup fails, migration never starts. There is no backup of a nonexistent original file.
+3. Empty databases and the recognized `0001` and `0002` revisions are eligible for upgrade to `0003`. If a file already exists, create and verify a consistent pre-upgrade backup first. If backup fails, migration never starts. There is no backup of a nonexistent original file.
 4. Use a SQLAlchemy connection inside explicit `BEGIN IMMEDIATE` and invoke Alembic with that same transaction. The migration executes complete statements from its frozen SQL resource individually; it never calls sqlite3 `executescript` on user data. Verify schema/integrity and the Alembic version inside the transaction before commit. Failure rolls back DDL/data/version and retains the prior backup. A process death is recovered by SQLite's journal logic on the next guarded startup.
 5. Enable WAL outside the migration transaction, validate it, then allow service/API startup. A known current schema is verified, not migrated/stamped again.
 
 `create_all` is not a startup/migration substitute. A separate in-memory database executes the frozen DDL only to derive an expected schema-object fingerprint. SQLAlchemy's 12 static mappings are compared against the actual migration, and the descending latest-session index is checked through SQLite metadata. The prototype's event ordinal now spells out `NOT NULL` for ORM/reflection consistency while retaining automatic INTEGER primary-key assignment; this was clarified before revision `0001` was published/applied to normal user storage.
 
-There is only one production revision. Seeded `0001 -> 0002` upgrade testing is not applicable yet; add recognized prior-revision schemas, backfill tests and backup/recovery evidence when introducing `0002`. Unknown revisions are not guessed. Destructive downgrade is explicitly disabled. Alembic's environment requires a guarded external connection; there is no unguarded standalone connection URL/CLI.
+Revisions `0002` and `0003` add optional YouTube channel, category and description excerpt fields to source assets. Existing activity keeps its existing labels. The extension may add missing fields on a later observation. The local YouTube history response includes the excerpt for classification. Upgrade tests verify the pre-upgrade copy and retained records. Unknown revisions are rejected. Destructive downgrade is disabled. Alembic requires a guarded external connection.
 
 ## Transactions and module boundaries
 

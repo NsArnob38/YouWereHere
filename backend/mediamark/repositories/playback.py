@@ -284,13 +284,24 @@ class SqlAlchemyPlaybackRepository:
         self.session.flush()
 
     @managed_write
-    def label_source(self, session: str, label: str | None, path: str | None = None):
+    def label_source(
+        self, session: str, label: str | None, path: str | None = None, *,
+        youtube_channel: str | None = None, youtube_category: str | None = None,
+        youtube_description: str | None = None,
+    ):
         self._check(True)
         header = self.session.get(PlaybackSessionsRow, session)
         asset = self.session.get(SourceAssetsRow, header.source_asset_id)
         if path is not None:
             asset.file_path = path
-            self.session.flush()
+        if asset.provider == "youtube":
+            if youtube_channel:
+                asset.youtube_channel = youtube_channel
+            if youtube_category:
+                asset.youtube_category = youtube_category
+            if youtube_description:
+                asset.youtube_description = youtube_description
+        self.session.flush()
         playable = self.session.get(PlayableItemsRow, asset.playable_id)
         if (
             label is None
@@ -551,6 +562,74 @@ class SqlAlchemyPlaybackRepository:
         for identity in identities:
             self.rebuild_progress(identity)
 
+    def youtube_category_history(self, cursor: str | None, limit: int) -> dict:
+        self._check()
+        asset = SourceAssetsRow
+        session = PlaybackSessionsRow
+        playable = PlayableItemsRow
+        ordinal = session.first_ingest_ordinal
+        key = asset.source_key
+        watched = (session.active_time_ms > 0) | (session.position_ms > 0) | (session.completed == 1)
+        eligible = (
+            select(
+                key.label("video_id"),
+                func.coalesce(func.max(case((watched, ordinal))), func.max(ordinal)).label("latest"),
+            )
+            .join(session, session.source_asset_id == asset.id)
+            .where(
+                asset.provider == "youtube",
+                func.length(key) == 11,
+                key.bool_op("NOT GLOB")("*[^A-Za-z0-9_-]*"),
+            )
+        )
+        if cursor is not None:
+            eligible = eligible.where(key > cursor)
+        page = eligible.group_by(key).order_by(key).limit(limit + 1).cte("category_video_page")
+
+        # Re-pairing can create a new asset for a video. Keep the latest known
+        # value per field when a newer observation does not have that label.
+        def latest_label(column, missing):
+            return func.first_value(column).over(
+                partition_by=key, order_by=(missing, ordinal.desc()), rows=(None, None)
+            )
+
+        metadata = (
+            select(
+                key.label("video_id"),
+                func.row_number().over(partition_by=key, order_by=ordinal.desc()).label("rank"),
+                latest_label(
+                    playable.display_title, playable.display_title == "Unmatched media"
+                ).label("title"),
+                latest_label(asset.youtube_channel, asset.youtube_channel.is_(None)).label("youtube_channel"),
+                latest_label(asset.youtube_category, asset.youtube_category.is_(None)).label("youtube_category"),
+                latest_label(asset.youtube_description, asset.youtube_description.is_(None)).label("youtube_description"),
+            )
+            .select_from(page)
+            .join(asset, (key == page.c.video_id) & (asset.provider == "youtube"))
+            .join(session, session.source_asset_id == asset.id)
+            .join(playable, playable.id == asset.playable_id)
+            .subquery()
+        )
+        query = (
+            select(
+                page.c.video_id.label("youtube_video_id"),
+                metadata.c.title,
+                metadata.c.youtube_channel,
+                metadata.c.youtube_category,
+                metadata.c.youtube_description,
+                session.started_at,
+                ordinal.label("first_ingest_ordinal"),
+            )
+            .join(session, ordinal == page.c.latest)
+            .join(metadata, (metadata.c.video_id == page.c.video_id) & (metadata.c.rank == 1))
+            .order_by(page.c.video_id)
+        )
+        rows = self.session.execute(query).mappings().all()
+        return {
+            "items": [dict(row) for row in rows[:limit]],
+            "next_cursor": rows[limit - 1]["youtube_video_id"] if len(rows) > limit else None,
+        }
+
     def page(
         self, kind: str, cursor: str | None, limit: int, *, history: str | None = None
     ) -> dict:
@@ -606,6 +685,8 @@ class SqlAlchemyPlaybackRepository:
                     "identity_status": playable.identity_status,
                     "source": asset.provider,
                     **_youtube_bookmark(asset),
+                    **({"youtube_description": asset.youtube_description}
+                       if history == "youtube" and asset.youtube_description else {}),
                     "file_path": asset.file_path,
                     "state": row.state,
                     **({"history_key": history_key} if history_key is not None else {}),
@@ -716,7 +797,12 @@ def _history_rows(source: str):
 
 def _youtube_bookmark(asset: SourceAssetsRow) -> dict[str, str]:
     if asset.provider == "youtube" and re.fullmatch(r"[A-Za-z0-9_-]{11}", asset.source_key):
-        return {"youtube_video_id": asset.source_key}
+        metadata = {"youtube_video_id": asset.source_key}
+        if asset.youtube_channel:
+            metadata["youtube_channel"] = asset.youtube_channel
+        if asset.youtube_category:
+            metadata["youtube_category"] = asset.youtube_category
+        return metadata
     return {}
 
 

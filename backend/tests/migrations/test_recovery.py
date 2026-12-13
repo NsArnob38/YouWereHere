@@ -10,6 +10,7 @@ from mediamark.db import backup as backup_module
 from mediamark.db import database as database_module
 from mediamark.db.database import Database
 from mediamark.db.errors import StorageError
+from mediamark.db.schema import HEAD
 from mediamark.domain.storage import Device
 
 
@@ -110,4 +111,4 @@ Database(Path(sys.argv[1]), migration_runner=interrupted)
         assert recovered.check_ready()
         with closing(sqlite3.connect(recovered.path)) as connection:
             assert connection.execute("SELECT COUNT(*) FROM devices").fetchone() == (0,)
-        assert list((tmp_path / "backups").glob("pre-0001-*.sqlite3"))
+        assert list((tmp_path / "backups").glob(f"pre-{HEAD}-*.sqlite3"))

@@ -13,6 +13,8 @@ type YouTubeObservation = {
   event: "snapshot" | "play" | "pause" | "seek" | "heartbeat" | "disconnect";
   video: string;
   title?: string;
+  channel?: string;
+  category?: string;
   eventId: string;
   lease: string;
   session: string;

@@ -33,6 +33,9 @@ class IntakeService:
         *,
         display_label: str | None = None,
         source_path: str | None = None,
+        youtube_channel: str | None = None,
+        youtube_category: str | None = None,
+        youtube_description: str | None = None,
     ) -> dict:
         # Do not trust an unchecked Pydantic copy or payload IDs as authorization.
         dto = PlaybackEventV1.model_validate(dto.wire_dict())
@@ -95,9 +98,13 @@ class IntakeService:
                 ):
                     raise PlaybackError("monotonic_conflict", 422)
             stored = store.append(event, canonical_event_bytes(dto).decode("utf-8"), digest, now)
-            if display_label is not None or source_path is not None:
+            if any(value is not None for value in (
+                display_label, source_path, youtube_channel, youtube_category, youtube_description,
+            )):
                 store.label_source(
-                    event.session_id, display_label.strip() if display_label else None, source_path
+                    event.session_id, display_label.strip() if display_label else None, source_path,
+                    youtube_channel=youtube_channel, youtube_category=youtube_category,
+                    youtube_description=youtube_description,
                 )
             projection = store.project_session(event.session_id, stored, self.reducer)
             store.save_projection(event.session_id, projection, now)

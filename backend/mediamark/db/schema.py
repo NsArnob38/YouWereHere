@@ -1,4 +1,4 @@
-"""Read-only schema verification against the immutable first migration."""
+"""Read-only schema verification against immutable applied migrations."""
 
 import re
 import sqlite3
@@ -8,9 +8,13 @@ from pathlib import Path
 
 from mediamark.db.errors import StorageError
 
-HEAD = "0001"
+HEAD = "0003"
 MIGRATIONS = Path(__file__).resolve().parent / "migrations"
 INITIAL_SQL = MIGRATIONS / "versions/0001_initial.sql"
+TASTE_SQL = MIGRATIONS / "versions/0002_youtube_taste.sql"
+DESCRIPTION_SQL = MIGRATIONS / "versions/0003_youtube_description.sql"
+REVISIONS = {"0001": (INITIAL_SQL,), "0002": (INITIAL_SQL, TASTE_SQL),
+             "0003": (INITIAL_SQL, TASTE_SQL, DESCRIPTION_SQL)}
 
 
 def schema_objects(connection: sqlite3.Connection) -> dict[tuple[str, str], str]:
@@ -21,10 +25,11 @@ def schema_objects(connection: sqlite3.Connection) -> dict[tuple[str, str], str]
     return {(kind, name): re.sub(r"\s+", " ", sql.strip()) for kind, name, sql in rows}
 
 
-@lru_cache(maxsize=1)
-def expected_objects() -> dict[tuple[str, str], str]:
+@lru_cache(maxsize=len(REVISIONS))
+def expected_objects(version: str = HEAD) -> dict[tuple[str, str], str]:
     with closing(sqlite3.connect(":memory:")) as connection:
-        connection.executescript(INITIAL_SQL.read_text(encoding="utf-8"))
+        for script in REVISIONS[version]:
+            connection.executescript(script.read_text(encoding="utf-8"))
         return schema_objects(connection)
 
 
@@ -37,7 +42,7 @@ def revision(connection: sqlite3.Connection) -> str | None:
             raise StorageError("unversioned_database")
         return None
     rows = connection.execute("SELECT version_num FROM alembic_version").fetchall()
-    if len(rows) != 1 or rows[0][0] != HEAD:
+    if len(rows) != 1 or rows[0][0] not in REVISIONS:
         raise StorageError("unsupported_schema")
     return rows[0][0]
 
@@ -49,6 +54,6 @@ def verify(connection: sqlite3.Connection, *, full: bool = True) -> str | None:
         if connection.execute("PRAGMA foreign_key_check").fetchall():
             raise StorageError("foreign_key_violation")
     current = revision(connection)
-    if current == HEAD and schema_objects(connection) != expected_objects():
+    if current is not None and schema_objects(connection) != expected_objects(current):
         raise StorageError("schema_mismatch")
     return current

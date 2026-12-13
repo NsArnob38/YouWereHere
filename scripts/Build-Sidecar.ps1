@@ -14,6 +14,7 @@ $mediaMarkOutputRoot = Join-Path $mediaMarkRepoRoot 'apps/desktop/src-tauri/bina
     --hidden-import uvicorn.loops.asyncio --hidden-import uvicorn.protocols.http.h11_impl `
     --hidden-import uvicorn.lifespan.on --hidden-import sqlalchemy.dialects.sqlite.pysqlite `
     --add-data ((Join-Path $mediaMarkRepoRoot 'backend/mediamark/db/migrations') + ';mediamark/db/migrations') `
+    --add-data ((Join-Path $mediaMarkRepoRoot 'backend/mediamark/core/supabase_public.json') + ';mediamark/core') `
     (Join-Path $mediaMarkRepoRoot 'backend/mediamark/sidecar.py')
 if ($LASTEXITCODE -ne 0) { throw 'Sidecar freeze failed.' }
 # Replace only this generated staging directory; validate its absolute target first.

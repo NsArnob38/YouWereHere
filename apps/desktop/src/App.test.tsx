@@ -13,6 +13,9 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 it("provides real navigation with an active page and truthful unavailable state", () => {
   vi.spyOn(window, "scrollTo").mockImplementation(() => {});
   render(<App />);
+  expect(screen.getByRole("heading", { name: /Make yourself\s*at home/ })).toBeVisible();
+  expect(screen.queryByRole("navigation", { name: "Main navigation" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Continue as guest" }));
   expect(screen.getByRole("button", { name: "Home" })).toHaveAttribute("aria-current", "page");
   fireEvent.click(screen.getByRole("button", { name: "History" }));
   expect(screen.getByRole("heading", { name: "Playback history" })).toBeInTheDocument();
@@ -23,6 +26,10 @@ it("provides real navigation with an active page and truthful unavailable state"
   expect(screen.getByRole("heading", { name: "Your space is getting ready" })).toHaveFocus();
   expect(screen.getByRole("link", { name: "Skip to content" })).toHaveAttribute("href", "#main-content");
   expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
+  fireEvent.click(screen.getByRole("button", { name: "Open profile" }));
+  expect(screen.getByRole("heading", { name: "Taste Wall." })).toHaveFocus();
+  fireEvent.click(screen.getByRole("button", { name: "Manage account" }));
+  expect(screen.getByRole("heading", { name: /Make yourself\s*at home/ })).toHaveFocus();
 });
 
 it("shows YouTube titles and bookmarks without local-file details", async () => {

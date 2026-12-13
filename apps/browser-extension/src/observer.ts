@@ -21,6 +21,47 @@
   let discarded = "";
   let lastPosition: number | null = null;
   let lastPeriodicSample = 0;
+  let lastSample: { at: number; paused: boolean; channel?: string; category?: string } | null = null;
+
+  function youtubeUrl(value: string | null | undefined): URL | null {
+    if (!value) return null;
+    try {
+      const url = new URL(value, location.origin);
+      return url.origin === location.origin && !url.username && !url.password ? url : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function cleanLabel(value?: string | null) {
+    return value?.replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu, " ").replace(/\s+/g, " ").trim();
+  }
+
+  function channelLabel(watch: Element) {
+    const links = watch.querySelectorAll<HTMLAnchorElement>(
+      "#owner ytd-channel-name a[href], ytd-video-owner-renderer ytd-channel-name a[href], " +
+      "ytd-video-owner-renderer #channel-name a[href], #upload-info #channel-name a[href], " +
+      "ytd-watch-metadata #owner a[href], ytd-video-secondary-info-renderer ytd-channel-name a[href]",
+    );
+    let displayName: string | undefined;
+    for (const link of links) {
+      const path = youtubeUrl(link.getAttribute("href"))?.pathname;
+      if (!path) continue;
+      const handle = path.match(/^\/@([^/]+)\/?$/)?.[1];
+      if (handle) {
+        try {
+          const decoded = decodeURIComponent(handle);
+          if (/^[\p{L}\p{M}\p{N}_.·-]+$/u.test(decoded)) return "@" + decoded;
+        } catch {
+          continue;
+        }
+      }
+      if (/^\/(?:channel\/UC[A-Za-z0-9_-]+|(?:c|user)\/[^/]+)\/?$/.test(path)) {
+        displayName ||= cleanLabel(link.textContent);
+      }
+    }
+    return displayName;
+  }
 
   function retireObserver() {
     activation += 1;
@@ -51,12 +92,21 @@
     return false;
   }
 
-  function observedTitle(videoId: string) {
+  function observedMetadata(videoId: string) {
     const watch = document.querySelector("ytd-watch-flexy[video-id]");
-    if (watch?.getAttribute("video-id") !== videoId) return undefined;
-    const heading = watch.querySelector("ytd-watch-metadata h1")?.textContent?.trim();
-    const tabTitle = document.title.replace(/^\(\d+\)\s+/, "").replace(/\s+-\s+YouTube$/, "").trim();
-    return heading && heading === tabTitle ? heading : undefined;
+    if (watch?.getAttribute("video-id") !== videoId) return {};
+    const heading = cleanLabel(watch.querySelector("ytd-watch-metadata h1, ytd-video-primary-info-renderer h1")?.textContent);
+    const tabTitle = cleanLabel(document.title)?.replace(/^\(\d+\)\s+/, "").replace(/\s+-\s+YouTube$/, "");
+    const url = youtubeUrl(document.querySelector<HTMLMetaElement>('meta[property="og:url"]')?.content ||
+      document.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.href);
+    const pageMatches = url?.pathname === "/watch" && url.searchParams.getAll("v").length === 1 &&
+      url.searchParams.get("v") === videoId;
+    const titleMatches = Boolean(heading && heading === tabTitle);
+    // During same-tab navigation, a stale visible title must not label the new video.
+    if (!titleMatches && (!pageMatches || (heading && tabTitle && tabTitle !== "YouTube"))) return {};
+    const category = pageMatches
+      ? cleanLabel(document.querySelector<HTMLMetaElement>('meta[itemprop="genre"]')?.content) : undefined;
+    return { title: titleMatches ? heading : undefined, channel: channelLabel(watch), category };
   }
 
   function queue(message: YouTubeObservation) {
@@ -90,7 +140,8 @@
     }).finally(() => { pending -= 1; });
   }
 
-  function publish(event: YouTubeObservation["event"], item: Selection | null) {
+  function publish(event: YouTubeObservation["event"], item: Selection | null,
+    labels = item && event !== "disconnect" ? observedMetadata(item.id) : {}) {
     if (!lease || failed) return;
     const video = item?.element;
     if (item && (!video?.readyState || !Number.isFinite(video.currentTime))) return;
@@ -104,11 +155,15 @@
     const position = video ? Math.max(0, Math.round(video.currentTime * 1000)) : null;
     lastPosition = position;
     const sequence = session.sequence++;
+    if (video && event !== "disconnect") {
+      lastSample = { at: performance.now(), paused: video.paused, channel: labels.channel || lastSample?.channel,
+        category: labels.category || lastSample?.category };
+    }
     queue({
       kind: "youtube-observation",
       event: sequence === 0 ? "snapshot" : event,
       eventId: crypto.randomUUID(), session: session.id, video: session.video, sequence, lease,
-      title: item ? observedTitle(item.id) : undefined,
+      ...labels,
       elapsed: sequence === 0 ? 0 : Math.round(performance.now() - session.start),
       occurred: new Date().toISOString(),
       duration, position: position !== null && duration !== null ? Math.min(position, duration) : position,
@@ -124,6 +179,7 @@
     session = null;
     current = null;
     lastPosition = null;
+    lastSample = null;
   }
 
   function selection() {
@@ -236,6 +292,14 @@
           performance.now() - lastPeriodicSample >= 5000) {
         lastPeriodicSample = performance.now();
         publish("heartbeat", current);
+      }
+      if (current && session && video?.paused && !video.seeking && lastSample?.paused &&
+          lastPosition === Math.round(video.currentTime * 1000) &&
+          performance.now() - lastSample.at < 15000 && (!lastSample.channel || !lastSample.category)) {
+        const labels = observedMetadata(current.id);
+        if ((!lastSample.channel && labels.channel) || (!lastSample.category && labels.category)) {
+          publish("heartbeat", current, labels);
+        }
       }
     }, 250);
     signal.addEventListener("abort", () => window.clearInterval(timer), { once: true });

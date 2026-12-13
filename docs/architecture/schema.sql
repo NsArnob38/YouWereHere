@@ -137,3 +137,6 @@ CREATE TABLE projection_metadata (
  status TEXT NOT NULL CHECK(status IN ('ready','rebuilding','failed')),
  updated_at TEXT NOT NULL
 );
+ALTER TABLE source_assets ADD COLUMN youtube_channel TEXT;
+ALTER TABLE source_assets ADD COLUMN youtube_category TEXT;
+ALTER TABLE source_assets ADD COLUMN youtube_description TEXT;

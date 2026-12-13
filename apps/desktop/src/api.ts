@@ -151,6 +151,9 @@ export type MediaRow = {
   current_session_completed?: boolean; source?: string;
   file_path?: string | null;
   youtube_video_id?: string;
+  youtube_channel?: string;
+  youtube_category?: string;
+  youtube_description?: string;
   duration_ms?: number | null;
   last_session_id?: string;
   started_at?: string | null;
@@ -164,6 +167,36 @@ export type MediaRow = {
 };
 export type MediaPage = { items: MediaRow[]; next_cursor: string | null };
 export type HistorySource = "all" | "youtube" | "local";
+
+export type YouTubeCategoryVideo = {
+  youtube_video_id: string;
+  title: string;
+  youtube_channel: string | null;
+  youtube_category: string | null;
+  youtube_description: string | null;
+  started_at: string | null;
+  first_ingest_ordinal: number;
+};
+
+const categoryVideoId = /^[A-Za-z0-9_-]{11}$/;
+
+export async function getYouTubeCategoryPage(connection: ApiConnection, cursor: string | null, signal: AbortSignal) {
+  const query = cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`;
+  const body = await apiGet(connection, "/api/v1/youtube/category-history" + query, signal);
+  const nullableText = (value: unknown) => value === null || typeof value === "string";
+  if (!body || typeof body !== "object" || !("items" in body) || !Array.isArray(body.items) ||
+      !("next_cursor" in body) || !(body.next_cursor === null ||
+        (typeof body.next_cursor === "string" && categoryVideoId.test(body.next_cursor))) ||
+      !body.items.every((item: unknown) => {
+        if (!item || typeof item !== "object") return false;
+        const row = item as Record<string, unknown>;
+        return typeof row.youtube_video_id === "string" && categoryVideoId.test(row.youtube_video_id) &&
+          typeof row.title === "string" && nullableText(row.started_at) && nullableText(row.youtube_channel) &&
+          nullableText(row.youtube_category) && nullableText(row.youtube_description) &&
+          Number.isSafeInteger(row.first_ingest_ordinal);
+      })) throw new Error("Invalid YouTube category history");
+  return body as { items: YouTubeCategoryVideo[]; next_cursor: string | null };
+}
 
 export async function getMediaPage(connection: ApiConnection, kind: "sessions" | "progress",
   cursor: string | null, signal: AbortSignal, history?: HistorySource): Promise<MediaPage> {
@@ -180,6 +213,11 @@ export async function getMediaPage(connection: ApiConnection, kind: "sessions" |
         (!("file_path" in row) || row.file_path === null || typeof row.file_path === "string") &&
         (!("youtube_video_id" in row) || ("source" in row && row.source === "youtube" &&
           typeof row.youtube_video_id === "string" && /^[A-Za-z0-9_-]{11}$/.test(row.youtube_video_id))) &&
+        [("youtube_channel" in row ? row.youtube_channel : undefined),
+          ("youtube_category" in row ? row.youtube_category : undefined),
+          ("youtube_description" in row ? row.youtube_description : undefined)]
+          .every(label => label === undefined || ("source" in row && row.source === "youtube" &&
+            typeof label === "string" && label.length <= 512)) &&
         (!("duration_ms" in row) || row.duration_ms === null || (typeof row.duration_ms === "number" && Number.isSafeInteger(row.duration_ms) && row.duration_ms >= 0)) &&
         (!("last_session_id" in row) || typeof row.last_session_id === "string") &&
         (!("started_at" in row) || row.started_at === null || typeof row.started_at === "string") &&

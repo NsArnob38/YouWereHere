@@ -6,7 +6,7 @@ import { contrastAudit } from "./contrast";
 const evidence = resolve(import.meta.dirname, "../../../runtime/evidence");
 const title = "Synthetic show with a very long title " + "Unbroken".repeat(14);
 
-async function fixtures(page: Page) {
+async function fixtures(page: Page, enterAsGuest = true) {
   const connection = { base_url: "http://127.0.0.1:43123", token: "a".repeat(64) };
   await page.addInitScript(connection => {
     const target = window as unknown as { isTauri: boolean; __TAURI_INTERNALS__: { invoke: (command: string) => Promise<unknown> } };
@@ -16,6 +16,7 @@ async function fixtures(page: Page) {
     const path = new URL(route.request().url()).pathname;
     const item = { playable_id: "synthetic-playable", device_id: "synthetic-device", title: "Synthetic movie", identity_status: "confirmed", position_ms: 12000, duration_ms: 60000, completed: false };
     const body = path.endsWith("/ready") ? { status: "ready", components: { api: "ready", storage: "ready" } }
+      : path.endsWith("/account") ? { state: "signed_out" }
       : path.endsWith("/connectors") ? { vlc: { enabled: false, state: "disabled", error_code: null, last_observed_at: null, last_playback_state: null, port: 8080, automatic_enabled: false, credential_saved: false } }
       : path.endsWith("/sessions") ? { items: [{ ...item, id: "synthetic-session", source: "simulation", state: "paused", active_time_ms: 1000 }], next_cursor: null }
       : path.endsWith("/progress") ? { items: [item], next_cursor: null }
@@ -28,7 +29,10 @@ async function fixtures(page: Page) {
   });
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Synthetic movie", level: 2 })).toBeVisible();
+  if (enterAsGuest) {
+    await page.getByRole("button", { name: "Continue as guest" }).click();
+    await expect(page.getByRole("heading", { name: "Synthetic movie", level: 2 })).toBeVisible();
+  }
 }
 
 async function tabTo(page: Page, target: Locator) {
@@ -110,8 +114,8 @@ test("grouped history opens by keyboard and wraps long local folder paths", asyn
 
 test("keyboard navigation, skip link, show details and search keep a logical focus destination", async ({ page }) => {
   await fixtures(page);
-  await page.keyboard.press("Tab");
-  await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+  await expect(page.getByRole("heading", { level: 1 })).toBeFocused();
+  await tabTo(page, page.getByRole("link", { name: "Skip to content" }));
   await page.keyboard.press("Enter");
   await expect(page.getByRole("main")).toBeFocused();
   await tabTo(page, page.getByRole("button", { name: "Library", exact: true }));
@@ -131,6 +135,148 @@ test("keyboard navigation, skip link, show details and search keep a logical foc
   await tabTo(page, page.getByLabel("VLC HTTP password", { exact: true }));
   await page.keyboard.type("jkmfl"); await expect(page.getByLabel("VLC HTTP password")).toHaveValue("jkmfl");
   await page.keyboard.press("Shift+Tab"); await expect(page.getByLabel("VLC HTTP port", { exact: true })).toBeFocused();
+});
+
+test("the welcome screen opens first, supports keyboard guest access and keeps sign-in out of Connections", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 650 });
+  await fixtures(page, false);
+  await expect(page.getByRole("heading", { name: /Make yourself\s*at home/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue with Google" })).toBeEnabled();
+  await expect(page.getByRole("navigation", { name: "Main navigation" })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await tabTo(page, page.getByRole("button", { name: "Continue as guest" }));
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Connections", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Connections." })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Continue with Google" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Open profile" }).click();
+  await expect(page.getByRole("heading", { name: "Taste Wall." })).toBeFocused();
+  await page.getByRole("button", { name: "Manage account" }).click();
+  await expect(page.getByRole("heading", { name: /Make yourself\s*at home/ })).toBeFocused();
+});
+
+test("Midnight renders both local assets and keeps the login actions visible", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await fixtures(page, false);
+  const google = page.getByRole("button", { name: "Continue with Google" });
+  await expect(google).toBeEnabled();
+  const assets = await page.evaluate(async () => {
+    const urls = ["/welcome/midnight.webp", "/welcome/google-g.png"];
+    return Promise.all(urls.map(async url => {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      return image.naturalWidth;
+    }));
+  });
+  expect(assets[0]).toBeGreaterThan(1000);
+  expect(assets[1]).toBeGreaterThanOrEqual(18);
+  await expect(page.locator(".welcome-screen")).toHaveCSS("grid-template-columns", /px .*px/);
+  await expect(page.getByRole("button", { name: "Continue as guest" })).toBeInViewport();
+  await expect(page.getByRole("button", { name: "Sign in with email" })).toBeInViewport();
+  mkdirSync(evidence, { recursive: true });
+  await page.screenshot({ path: resolve(evidence, "midnight-login.png") });
+});
+
+test("the profile mark stays centered in the top bar", async ({ page }) => {
+  await fixtures(page);
+  const avatar = page.getByRole("button", { name: "Open profile" });
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const offset = await avatar.evaluate(button => {
+      const range = document.createRange();
+      range.selectNodeContents(button);
+      const glyph = range.getBoundingClientRect();
+      const circle = button.getBoundingClientRect();
+      return {
+        x: Math.abs(glyph.left + glyph.width / 2 - (circle.left + circle.width / 2)),
+        y: Math.abs(glyph.top + glyph.height / 2 - (circle.top + circle.height / 2)),
+      };
+    });
+    expect(offset.x).toBeLessThan(1);
+    expect(offset.y).toBeLessThan(1.5);
+  }
+});
+
+test("Taste Mosaic keeps the overview separate from the full YouTube category history", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await fixtures(page);
+  let secondShow = "Quiet Orbit";
+  await page.route(/\/api\/v1\/sessions\?.*history=(local|youtube)$/, route => {
+    const source = new URL(route.request().url()).searchParams.get("history");
+    const watched = {
+      id: "one", playable_id: "one", device_id: "fixture", title: "First episode",
+      identity_status: "confirmed", position_ms: 12000, completed: false, state: "paused", active_time_ms: 1000,
+    };
+    const local = [
+      { ...watched, source: "vlc", playable_kind: "episode", series_id: "show-1", series_title: "Amber Coast" },
+      { ...watched, id: "two", playable_id: "two", source: "mediamark", playable_kind: "episode", series_id: "show-2", series_title: secondShow },
+      { ...watched, id: "three", playable_id: "three", source: "vlc", playable_kind: "movie" },
+    ];
+    const youtube = [
+      { ...watched, source: "youtube", youtube_channel: "@NightSignal", youtube_category: "Science & Technology" },
+      { ...watched, id: "two", playable_id: "two", source: "youtube", youtube_channel: "@FrameNotes", title: "Quiet Orbit gameplay" },
+      { ...watched, id: "three", playable_id: "three", source: "youtube", title: "Battle of Stalingrad: Full Documentary" },
+      { ...watched, id: "four", playable_id: "four", source: "youtube", title: "Fact-checking the Roswell Incident: A Documentary" },
+    ];
+    return route.fulfill({
+      status: route.request().method() === "OPTIONS" ? 204 : 200,
+      headers: { "Access-Control-Allow-Origin": "http://127.0.0.1:1420", "Access-Control-Allow-Headers": "authorization" },
+      json: { items: source === "local" ? local : youtube, next_cursor: null },
+    });
+  });
+  await page.getByRole("button", { name: "Profile", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Taste Wall." })).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Amber Coast" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "@NightSignal" })).toBeVisible();
+  const mosaic = page.locator(".taste-shelves");
+  await expect(mosaic).toHaveCSS("grid-template-columns", /px .*px/);
+  await expect(mosaic.getByRole("link").or(mosaic.getByRole("button"))).toHaveCount(0);
+  expect(await page.evaluate(async () => {
+    const image = new Image();
+    image.src = "/profile/mosaic-landscape.webp";
+    await image.decode();
+    return image.naturalWidth;
+  })).toBeGreaterThan(1000);
+  mkdirSync(evidence, { recursive: true });
+  await page.screenshot({ path: resolve(evidence, "taste-mosaic.png"), fullPage: true });
+  secondShow = title;
+  await page.setViewportSize({ width: 320, height: 850 });
+  await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  await expect(mosaic).toHaveCSS("grid-template-columns", /^[\d.]+px$/);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  const requests: (string | null)[] = [];
+  await page.route("**/api/v1/youtube/category-history**", route => {
+    const cursor = new URL(route.request().url()).searchParams.get("cursor");
+    const older = cursor !== null;
+    if (route.request().method() !== "OPTIONS") requests.push(cursor);
+    const video = { youtube_channel: null, youtube_category: null, youtube_description: null,
+      started_at: "2026-12-01T01:00:00.000Z" };
+    return route.fulfill({
+      status: route.request().method() === "OPTIONS" ? 204 : 200,
+      headers: { "Access-Control-Allow-Origin": "http://127.0.0.1:1420", "Access-Control-Allow-Headers": "authorization" },
+      json: { items: older ? [
+        { ...video, youtube_video_id: "Fixture0003", first_ingest_ordinal: 3, title: "Battle of Stalingrad: Full Documentary" },
+        { ...video, youtube_video_id: "Fixture0004", first_ingest_ordinal: 4, title: "Fact-checking the Roswell Incident: A Documentary" },
+      ] : [
+        { ...video, youtube_video_id: "Fixture0001", first_ingest_ordinal: 1, title: "Quiet Orbit gameplay" },
+        { ...video, youtube_video_id: "Fixture0002", first_ingest_ordinal: 2, title: "GPU benchmark" },
+      ], next_cursor: older ? null : "Fixture0002" },
+    });
+  });
+  const overview = page.getByRole("tab", { name: "Overview" });
+  await overview.focus();
+  await overview.press("ArrowRight");
+  await expect(page.getByRole("tab", { name: "YouTube categories" })).toBeFocused();
+  await expect(page.getByText("4 distinct YouTube videos from saved history")).toBeVisible();
+  expect(requests).toEqual([null, "Fixture0002"]);
+  await expect(page.getByRole("meter", { name: "Gaming" })).toHaveAttribute("aria-valuetext", "1 of 4 videos");
+  await page.locator("summary").filter({ hasText: "War & geopolitics" }).click();
+  await expect(page.getByText("Battle of Stalingrad: Full Documentary", { exact: true })).toBeVisible();
+  await expect(page.locator("summary").filter({ hasText: "UFOs & extraterrestrials" })).toContainText("1 fact-check");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.screenshot({ path: resolve(evidence, "youtube-categories.png"), fullPage: true });
 });
 
 test("long titles and controls reflow at 320px and at 200 percent CSS zoom", async ({ page }) => {

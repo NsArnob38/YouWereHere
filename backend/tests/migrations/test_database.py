@@ -17,7 +17,7 @@ from mediamark.db.backup import restore_copy
 from mediamark.db.database import Database, run_migrations
 from mediamark.db.errors import StorageError
 from mediamark.db.models import Base
-from mediamark.db.schema import HEAD, expected_objects, schema_objects
+from mediamark.db.schema import HEAD, REVISIONS, expected_objects, schema_objects, verify
 from mediamark.domain.storage import Device
 
 
@@ -54,6 +54,28 @@ def test_upgrade_matches_models_reference_constraints_and_connection_settings(tm
                 )
             )
             assert schema_objects(reference) == expected_objects()
+
+
+@pytest.mark.parametrize("previous", ["0001", "0002"])
+def test_taste_upgrade_saves_a_verified_previous_revision_copy(tmp_path, previous):
+    path = tmp_path / "mediamark.sqlite3"
+    with closing(sqlite3.connect(path)) as connection, connection:
+        for script in REVISIONS[previous]:
+            connection.executescript(script.read_text(encoding="utf-8"))
+        connection.execute("CREATE TABLE alembic_version (version_num VARCHAR(32) NOT NULL PRIMARY KEY)")
+        connection.execute("INSERT INTO alembic_version VALUES (?)", (previous,))
+        connection.execute("INSERT INTO devices VALUES ('fixture','Fixture','windows',NULL)")
+        assert verify(connection) == previous
+    with Database(tmp_path) as upgraded, upgraded.engine.connect() as connection:
+        assert connection.exec_driver_sql("SELECT friendly_name FROM devices").scalar() == "Fixture"
+        assert verify(connection.connection.driver_connection) == HEAD
+        assert {"youtube_channel", "youtube_category", "youtube_description"} <= {
+            row[1] for row in connection.exec_driver_sql("PRAGMA table_info(source_assets)")
+        }
+    (backup,) = (tmp_path / "backups").glob(f"pre-{HEAD}-*.sqlite3")
+    with closing(sqlite3.connect(backup)) as connection:
+        assert verify(connection) == previous
+        assert connection.execute("SELECT id FROM devices").fetchone() == ("fixture",)
 
 
 def test_explicit_commit_survives_restart_and_uncommitted_exit_rolls_back(tmp_path):
@@ -218,7 +240,7 @@ def test_failed_initial_migration_rolls_back_ddl_and_keeps_verified_pre_upgrade_
             ).fetchall()
             == []
         )
-    backups = list((tmp_path / "backups").glob("pre-0001-*.sqlite3"))
+    backups = list((tmp_path / "backups").glob(f"pre-{HEAD}-*.sqlite3"))
     assert len(backups) == 1
     with closing(sqlite3.connect(backups[0])) as connection:
         assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
@@ -311,7 +333,8 @@ def test_runtime_constraints_and_append_only_log_are_enforced(tmp_path):
                 "INSERT INTO playable_items (id,kind,parent_media_id,display_title,season_number,episode_number,identity_status,created_at) VALUES ('p','episode','series','Synthetic',1,1,'confirmed','t')"
             )
             connection.exec_driver_sql(
-                "INSERT INTO source_assets VALUES ('a','d','c','vlc','key','p',NULL,NULL)"
+                "INSERT INTO source_assets (id,device_id,connector_instance_id,provider,source_key,playable_id) "
+                "VALUES ('a','d','c','vlc','key','p')"
             )
             connection.exec_driver_sql(
                 "INSERT INTO playback_sessions (id,device_id,connector_instance_id,source_asset_id,state) VALUES ('s','d','c','a','playing')"

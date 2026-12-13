@@ -16,6 +16,12 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 ALLOWED_ORIGINS = frozenset({"http://127.0.0.1:1420", "http://tauri.localhost"})
 YOUTUBE_TITLE_HEADER = b"x-mediamark-youtube-title"
+YOUTUBE_CHANNEL_HEADER = b"x-mediamark-youtube-channel"
+YOUTUBE_CATEGORY_HEADER = b"x-mediamark-youtube-category"
+YOUTUBE_DESCRIPTION_HEADER = b"x-mediamark-youtube-description"
+YOUTUBE_METADATA_HEADERS = (
+    YOUTUBE_TITLE_HEADER, YOUTUBE_CHANNEL_HEADER, YOUTUBE_CATEGORY_HEADER, YOUTUBE_DESCRIPTION_HEADER,
+)
 logger = logging.getLogger("mediamark.api")
 
 
@@ -150,7 +156,7 @@ class SecurityMiddleware:
             b"authorization",
             b"content-length",
             b"transfer-encoding",
-            YOUTUBE_TITLE_HEADER,
+            *YOUTUBE_METADATA_HEADERS,
         ):
             if len(values.get(key, [])) > 1:
                 await reject(
@@ -181,14 +187,14 @@ class SecurityMiddleware:
                 await reject(403, "origin_denied", "Request origin is not allowed.")
                 return
         browser_event = credential is not self.policy.credential
-        if YOUTUBE_TITLE_HEADER in values and not browser_event:
+        if any(header in values for header in YOUTUBE_METADATA_HEADERS) and not browser_event:
             await reject(403, "scope_denied", "This metadata requires an approved browser writer.")
             return
 
         if scope["method"] == "OPTIONS":
             allowed_headers = [b"authorization", b"content-type"]
             if browser_event:
-                allowed_headers.append(YOUTUBE_TITLE_HEADER)
+                allowed_headers.extend(YOUTUBE_METADATA_HEADERS)
             if (
                 values.get(b"content-length") not in (None, [b"0"])
                 or b"transfer-encoding" in values
@@ -220,6 +226,12 @@ class SecurityMiddleware:
                 "/api/v1/connectors/youtube/remember",
                 "/api/v1/connectors/youtube/connect",
                 "/api/v1/connectors/youtube/disconnect",
+                "/api/v1/account/sign-in",
+                "/api/v1/account/sign-up",
+                "/api/v1/account/refresh",
+                "/api/v1/account/sign-out",
+                "/api/v1/account/google-start",
+                "/api/v1/account/google-cancel",
             }:
                 allowed_method = b"POST"
             requested_headers = values.get(b"access-control-request-headers", [b""])
@@ -280,7 +292,10 @@ class SecurityMiddleware:
                 "/api/v1/playback-events": "events:write",
                 "/api/v1/sessions": "media:read",
                 "/api/v1/progress": "media:read",
+                "/api/v1/youtube/category-history": "media:read",
             }.get(scope["path"])
+            if scope["path"] == "/api/v1/account" or scope["path"].startswith("/api/v1/account/"):
+                required = "account:manage"
             if re.fullmatch(r"/api/v1/sessions/[^/]+/resume", scope["path"]):
                 required = "playback:control"
             if scope["path"] in {"/api/v1/connectors", "/api/v1/connectors/youtube"}:

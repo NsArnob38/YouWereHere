@@ -12,12 +12,13 @@ from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.responses import JSONResponse, Response
 
+from mediamark.api.account import register_account
 from mediamark.api.catalog import register_catalog
 from mediamark.api.connections import register_connections
 from mediamark.api.local_media import register_local_media
 from mediamark.api.resume import register_resume
 from mediamark.api.security import (
-    YOUTUBE_TITLE_HEADER,
+    YOUTUBE_METADATA_HEADERS,
     SecurityMiddleware,
     SecurityPolicy,
     error_response,
@@ -27,6 +28,7 @@ from mediamark.catalog.service import CatalogService
 from mediamark.connectors.vlc.automatic import AutomaticVlc
 from mediamark.connectors.vlc.worker import VlcConnection
 from mediamark.connectors.youtube_thumbnails import VIDEO_ID, YouTubeThumbnails
+from mediamark.core.supabase_auth import SupabaseAuth
 from mediamark.db.errors import StorageError
 from mediamark.domain.playback import PlaybackError
 from mediamark.ingestion.events import EventDecodeError, parse_event_json
@@ -45,6 +47,7 @@ def create_app(
     local_media: LocalMediaService | None = None,
     youtube: YouTubePairing | None = None,
     youtube_thumbnails: YouTubeThumbnails | None = None,
+    account: SupabaseAuth | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -103,8 +106,8 @@ def create_app(
         except (ValidationError, EventDecodeError):
             raise PlaybackError("invalid_event", 422) from None
         if youtube is not None and credential is not policy.credential:
-            heading = request.headers.get(YOUTUBE_TITLE_HEADER.decode("ascii"))
-            result = await run_in_threadpool(youtube.accept, event, credential, heading)
+            labels = [request.headers.get(header.decode("ascii")) for header in YOUTUBE_METADATA_HEADERS]
+            result = await run_in_threadpool(youtube.accept, event, credential, *labels)
         else:
             result = await run_in_threadpool(
                 intake.accept, event, credential.device_id, credential.connector_instance_id
@@ -129,6 +132,22 @@ def create_app(
         return await run_in_threadpool(
             intake.page, request.url.path.rsplit("/", 1)[-1], cursor, limit, history=history
         )
+
+    @app.get("/api/v1/youtube/category-history")
+    def youtube_category_history(
+        request: Request,
+        cursor: str | None = Query(default=None, pattern=r"^[A-Za-z0-9_-]{11}$"),
+        limit: int = Query(default=200, ge=1, le=200),
+    ):
+        if intake is None:
+            raise PlaybackError("not_ready", 503)
+        if any(
+            key not in {"cursor", "limit"} or len(request.query_params.getlist(key)) != 1
+            for key in request.query_params
+        ):
+            raise PlaybackError("invalid_query", 422)
+        with intake.uow() as work:
+            return work.playback.youtube_category_history(cursor, limit)
 
     @app.get("/api/v1/youtube/thumbnails/{video_id}")
     def youtube_thumbnail(video_id: str, request: Request):
@@ -193,6 +212,8 @@ def create_app(
             register_resume(app, intake, connection)
     if youtube is not None:
         register_youtube_pairing(app, youtube, policy.port)
+    if account is not None:
+        register_account(app, account)
     app.add_middleware(
         SecurityMiddleware,
         policy=policy,
