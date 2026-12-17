@@ -25,6 +25,13 @@ from mediamark.db.schema import HEAD, MIGRATIONS, verify
 from mediamark.repositories.unit_of_work import SqlAlchemyUnitOfWork
 
 
+def _sqlite_connection(connection: Connection) -> sqlite3.Connection:
+    driver = connection.connection.driver_connection
+    if not isinstance(driver, sqlite3.Connection):
+        raise StorageError("storage_unavailable")
+    return driver
+
+
 def run_migrations(connection: Connection):
     config = Config()
     config.set_main_option("script_location", str(MIGRATIONS).replace("%", "%%"))
@@ -145,7 +152,7 @@ class Database:
                     ) as connection:
                         with connection.begin():
                             migration_runner(connection)
-                            if verify(connection.connection.driver_connection) != HEAD:
+                            if verify(_sqlite_connection(connection)) != HEAD:
                                 raise StorageError("migration_verification_failed")
                 except Exception:
                     raise StorageError("migration_failed") from None
@@ -170,13 +177,13 @@ class Database:
         return SqlAlchemyUnitOfWork(self)
 
     def check_ready(self) -> bool:
-        if not self.is_open:
+        if not self.is_open or self.engine is None:
             return False
         try:
             with self.engine.connect() as connection:
                 if connection.exec_driver_sql("PRAGMA foreign_keys").scalar() != 1:
                     return False
-                return verify(connection.connection.driver_connection, full=False) == HEAD
+                return verify(_sqlite_connection(connection), full=False) == HEAD
         except (sqlite3.Error, SQLAlchemyError, OSError, StorageError):
             return False
 
@@ -200,8 +207,10 @@ class Database:
         try:
             self.is_open = False
             self.reductions.clear()
-            self.engine.dispose()
-            self._lease.close()
+            if self.engine is not None:
+                self.engine.dispose()
+            if self._lease is not None:
+                self._lease.close()
         finally:
             self.write_lock.release()
 
