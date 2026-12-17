@@ -1,4 +1,6 @@
 import asyncio
+import hashlib
+import json
 from uuid import uuid4
 
 import httpx
@@ -13,8 +15,9 @@ from mediamark.connectors.simulation import simulate
 from mediamark.db.database import Database
 from mediamark.db.models import PlaybackEventsRow
 from mediamark.domain.playback import PlaybackError
+from mediamark.ingestion.events import PlaybackEventV1
 from mediamark.ingestion.service import IntakeService
-from mediamark.repositories.playback import SqlAlchemyPlaybackRepository
+from mediamark.repositories.playback import SqlAlchemyPlaybackRepository, _legacy_episode_path
 
 NOW = "2026-10-28T14:00:00.000Z"
 
@@ -120,6 +123,94 @@ def test_match_failure_rolls_back_mapping_revision_and_progress(setup, monkeypat
         catalog.match(asset["id"], target["id"], 0)
     assert intake.page("progress", None, 50) == before
     assert catalog.page("source-assets", "", None, 50)["items"][0] == asset
+
+
+def test_old_episode_link_requires_an_exact_source_hash():
+    host = "episodes.example"
+    path = "/sample-show-episode-8-english-subbed/"
+    title = "Watch Sample Show Episode 8 English Subbed | Example"
+    material = json.dumps([host, path, title.lower()], separators=(",", ":"))
+    digest = hashlib.sha256(material.encode()).hexdigest()
+    assert _legacy_episode_path(host, digest, title) == path
+    assert _legacy_episode_path("another.example", digest, title) is None
+    assert _legacy_episode_path(host, digest, title.replace("8", "9")) is None
+
+
+def test_confirmed_browser_and_vlc_sources_share_episode_bookmark(tmp_path):
+    first_session, second_session = str(uuid4()), str(uuid4())
+    first_key = "first.example/synthetic-series/episode-1"
+    second_key = "second.example/series/episode-one"
+
+    def observe(intake, key, session, sequence, position, source="anime_browser"):
+        event = PlaybackEventV1(
+            schema_version=1,
+            event_id=str(uuid4()),
+            session_id=session,
+            device_id=device,
+            connector_instance_id=connectors[source],
+            source=source,
+            source_item_key=key,
+            sequence=sequence,
+            event_type="snapshot" if sequence == 0 else "seek",
+            occurred_at=NOW,
+            observed_monotonic_ms=sequence * 1000,
+            position_ms=position,
+            duration_ms=1_440_000,
+            playback_rate=1.0,
+            observed_state="paused",
+            reason="startup" if sequence == 0 else "observed",
+        )
+        assert (
+            intake.accept(event, device, connectors[source], display_label="Synthetic episode")[
+                "status"
+            ]
+            == "accepted"
+        )
+
+    clock, new_id = lambda: NOW, lambda: str(uuid4())
+    with Database(tmp_path) as db:
+        intake = IntakeService(db.uow, clock, new_id)
+        catalog = CatalogService(db.uow, clock, new_id)
+        with db.uow() as work:
+            device, browser_connector = work.playback.local_connector(
+                "anime_browser", "fixture-browser", new_id()
+            )
+            vlc_device, vlc_connector = work.playback.local_connector("vlc", "fixture-vlc", new_id())
+            assert vlc_device == device
+            work.commit()
+        connectors = {"anime_browser": browser_connector, "vlc": vlc_connector}
+        series = media(catalog)
+        episode = playable(catalog, parent_media_id=series["id"], season_number=1, episode_number=1)
+        observe(intake, first_key, first_session, 0, 754_000)
+        # The second player has not established a usable position before handoff.
+        observe(intake, second_key, second_session, 0, None)
+        assets = catalog.page("source-assets", "", None, 50)["items"]
+        assert len(assets) == 2
+        assert len({asset["playable_id"] for asset in assets}) == 2
+        for asset in assets:
+            catalog.match(asset["id"], episode["id"], 0)
+        (saved,) = intake.page("progress", None, 50)["items"]
+        assert (saved["playable_id"], saved["position_ms"]) == (episode["id"], 754_000)
+
+        observe(intake, second_key, second_session, 1, 720_000)
+        (saved,) = intake.page("progress", None, 50)["items"]
+        assert (saved["playable_id"], saved["position_ms"]) == (episode["id"], 720_000)
+
+        observe(intake, "fixture-local-file", new_id(), 0, 910_000, source="vlc")
+        local_asset = next(
+            asset for asset in catalog.page("source-assets", "", None, 50)["items"]
+            if asset["playable_id"] != episode["id"]
+        )
+        catalog.match(local_asset["id"], episode["id"], 0)
+        (saved,) = intake.page("progress", None, 50)["items"]
+        assert (saved["playable_id"], saved["position_ms"]) == (episode["id"], 910_000)
+        (history,) = intake.page("sessions", None, 50, history="all")["items"]
+        assert history["position_ms"] == 910_000
+
+    with Database(tmp_path) as db:
+        intake = IntakeService(db.uow, clock, new_id)
+        intake.replay()
+        assert intake.page("progress", None, 50)["items"] == [saved]
 
 
 def test_catalog_cursor_and_missing_identity(setup):

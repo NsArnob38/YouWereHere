@@ -14,8 +14,7 @@ from typing import BinaryIO, Literal, Protocol, TextIO
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from mediamark.connectors.vlc.credentials import WindowsSecrets
-from mediamark.core.browser_bridge import extension_origin, native_message
+from mediamark.core.browser_bridge import browser_secrets, extension_origin, native_message
 from mediamark.core.service import LocalService
 from mediamark.db.errors import StorageError
 
@@ -113,7 +112,7 @@ def main() -> int:
             msvcrt.setmode(sys.stdin.fileno(), os.O_BINARY)
             msvcrt.setmode(sys.stdout.fileno(), os.O_BINARY)
             return native_message(
-                extension_id, sys.stdin.buffer, sys.stdout.buffer, WindowsSecrets()
+                extension_id, sys.stdin.buffer, sys.stdout.buffer, browser_secrets()
             )
         return 2
     return serve(sys.stdin.buffer, sys.stdout)

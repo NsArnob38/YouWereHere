@@ -90,6 +90,12 @@ def test_single_installer_payload_relocates_and_reads_isolated_history(tmp_path)
         "auto-start.js",
         "pairing-worker.js",
         "loopback-writer.js",
+        "site-observer.js",
+        "site-origin.js",
+        "site-popup.js",
+        "site-worker.js",
+        "episode-writer.js",
+        "episode-cover.js",
     ):
         assert (extension / name).read_bytes() == (expected_extension / name).read_bytes()
     manifest = json.loads((extension / "manifest.json").read_text("utf-8"))
@@ -97,6 +103,7 @@ def test_single_installer_payload_relocates_and_reads_isolated_history(tmp_path)
     assert manifest["optional_host_permissions"] == [
         "http://127.0.0.1/*",
         "https://www.youtube.com/*",
+        "https://*/*",
     ]
     assert "nativeMessaging" in manifest["permissions"]
     assert "host_permissions" not in manifest

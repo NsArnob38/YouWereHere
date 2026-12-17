@@ -11,6 +11,7 @@ fn main() {
             "native_pointer_activity",
             "native_player",
             "open_youtube_bookmark",
+            "open_episode_bookmark",
         ]),
     ))
     .expect("MediaMark capability generation failed");

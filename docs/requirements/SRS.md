@@ -4,6 +4,8 @@ Version 0.1 — 2026-10-27 — Phase 1 design baseline, pending implementation e
 
 ## Purpose, actors, and scope
 
+The active release targets Windows desktop and its YouTube browser extension. FR-026 through FR-028 document historical Android and sync work. FR-029 remains in scope for Windows. See [ADR-045](../decisions/ADR-045-windows-desktop-focus.md).
+
 MediaMark is a private, single-user, Windows desktop media history and progress system. The local user enables collection, confirms identities, views activity, and requests resume. VLC is an external player, the simulation connector is a development actor, and optional metadata providers are untrusted external dependencies. No account or internet connection is needed for the first milestone.
 
 The first milestone spans Phases 2–5: observe a local VLC file, persist sessions/progress, display a functional dashboard, restart safely, and reopen at a saved position. Phase 2 delivers a synthetic rehearsal of that path. Phase 3 adds offline catalog and confirmation first; provider enrichment may follow without blocking Phase 5. Phase 4 hardens events; Phase 5 proves VLC behavior. This resolves the overlapping phase table and first coding slice in blueprint sections 9–10; see ADR-004.
@@ -150,3 +152,20 @@ Windows shows the welcome screen at startup. Users can continue offline as guest
 Windows Profile summarizes recently watched shows, YouTube channels and video types from distinct device-local history items. Channel and category labels appear when the enabled extension observes them. The wall displays activity without playback or media links. See [ADR-044](../decisions/ADR-044-profile-taste-wall.md).
 
 The YouTube categories tab groups the entire YouTube history saved locally in MediaMark. Topic bars show one main topic per distinct video and groups expand to show saved titles. A locally estimated topic is labeled as estimated. Videos with insufficient evidence appear as Uncategorized. Documentary and conspiracy or mystery breakdowns show subjects independently of the main-topic counts and identify fact-checks when metadata supports that label.
+
+## FR-031 Cross-site anime episode tracking
+
+On supported sites, the user can enable the browser extension to save anime playback locally. The user can confirm that source pages represent the same episode and keep one current bookmark across them. The bookmark survives restarts and remains available if a source goes offline. On a second source, the user can see the previous timestamp and explicitly request a seek when supported. A later confirmed position, including a rewind, updates the same bookmark. Ambiguous source pages stay separate until confirmed. [ADR-046](../decisions/ADR-046-cross-site-anime-bookmarks.md)
+
+History and Saved progress show a locally cached cover when an approved anime site supplies a usable same-origin image. A failed or unavailable image leaves the bookmark usable.
+
+Anime websites History presents one expandable show block with its poster, nested seasons, and individual episode bookmarks. The view groups episodes across the loaded history pages and keeps absolute episode numbers when a season is unavailable.
+
+History and Saved progress offer same-site resume in Brave or the default browser when a saved or hash-verified episode page is available. The approved extension seeks a supported player to the saved position after playback starts.
+Only the trusted local main window may invoke the episode launcher. Distinguish browser startup failures from invalid bookmarks and desktop command errors.
+
+On approved HTTPS episode sites, the extension should discover embedded HTML5 players across unfamiliar hosts and remember separately approved player chains for alternate servers. Require explicit episode evidence and refuse ambiguous frame selection. Keep player URLs and stream addresses out of the bookmark.
+
+Episode resume must tolerate a stripped launch fragment and an early player reset without replacing the bookmark with startup samples.
+
+When an approved site switches episodes in the same tab, a single explicit episode marker in its URL path takes priority over a stale heading or tab number. Reject late checkpoints for a previous episode path.

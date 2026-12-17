@@ -32,6 +32,40 @@ export function ResumeButton({ connection, row, localPlayerActive = false }: {
   const session = row.id ?? row.last_session_id;
   const videoId = row.source === "youtube" ? row.youtube_video_id : undefined;
   const positionMs = row.position_ms;
+  if (row.episode_site && positionMs !== null && positionMs > 0) {
+    if (!row.episode_path) return <p>Open this episode on its site again to save a resume link.</p>;
+    async function openEpisode(brave: boolean) {
+      if (positionMs === null) return;
+      setBusy(true);
+      setResult(null);
+      try {
+        await invoke("open_episode_bookmark", {
+          host: row.episode_site, path: row.episode_path, positionMs, brave,
+        });
+        setResult({ position: positionMs, message: "Page opened. Press Play if prompted to resume with the extension." });
+      } catch (error) {
+        const message = error === "brave_unavailable"
+          ? "Could not start Brave. Try the default browser."
+          : error === "youtube_browser_unavailable"
+            ? "Could not start the default browser. Try Brave."
+            : error === "invalid_episode_bookmark"
+              ? "This saved link is invalid. Revisit the episode to refresh it."
+              : "MediaMark could not launch episode links. Check for a desktop update.";
+        setResult({ position: positionMs, failed: true, message });
+      } finally {
+        setBusy(false);
+      }
+    }
+    return <div className="resume-action episode-resume">
+      <button className="resume-button" type="button" disabled={busy} onClick={() => void openEpisode(true)}>
+        <Icon name="play" />Resume in Brave
+      </button>
+      <button className="resume-button" type="button" disabled={busy} onClick={() => void openEpisode(false)}>
+        Default browser
+      </button>
+      {result?.position === positionMs && <p role={result.failed ? "alert" : "status"}>{result.message}</p>}
+    </div>;
+  }
   if (positionMs === null || (!videoId && (!session || !row.file_path))) return null;
   const currentResult = result?.position === positionMs ? result : null;
   const destination = videoId ? "on YouTube" : "in VLC";

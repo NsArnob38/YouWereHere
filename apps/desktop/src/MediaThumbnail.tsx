@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
-import { getYouTubeThumbnail, type ApiConnection } from "./api";
+import { getEpisodeCover, getYouTubeThumbnail, type ApiConnection } from "./api";
 
-export function YouTubeThumbnail({ connection, videoId }: { connection: ApiConnection; videoId: string }) {
-  const element = useRef<HTMLDivElement>(null);
+export function MediaThumbnail({ connection, identity, kind }: {
+  connection: ApiConnection; identity: string; kind: "youtube" | "episode";
+}) {
+  const element = useRef<HTMLSpanElement>(null);
   const [source, setSource] = useState<string | null>(null);
 
   useEffect(() => {
@@ -11,7 +13,8 @@ export function YouTubeThumbnail({ connection, videoId }: { connection: ApiConne
     let objectUrl: string | undefined;
     const load = () => {
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(12000)]);
-      void getYouTubeThumbnail(connection, videoId, signal).then(image => {
+      const fetchImage = kind === "episode" ? getEpisodeCover : getYouTubeThumbnail;
+      void fetchImage(connection, identity, signal).then(image => {
         if (image && !signal.aborted) {
           objectUrl = URL.createObjectURL(image);
           setSource(objectUrl);
@@ -35,9 +38,9 @@ export function YouTubeThumbnail({ connection, videoId }: { connection: ApiConne
       request.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [connection, videoId]);
+  }, [connection, identity, kind]);
 
-  return <div className="youtube-thumbnail" ref={element} aria-hidden="true">
+  return <span className={`youtube-thumbnail${kind === "episode" ? " episode-cover" : ""}`} ref={element} aria-hidden="true">
     {source && <img src={source} alt="" decoding="async" onError={() => setSource(null)} />}
-  </div>;
+  </span>;
 }

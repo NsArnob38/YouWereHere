@@ -75,6 +75,60 @@ it("filters sources and expands seasons that arrive on an older page", async () 
   expect(screen.getByRole("heading", { name: ten.title })).toBeVisible();
 });
 
+it("groups anime by show across pages and dates while keeping separate episode bookmarks", async () => {
+  const animepahe = session("Watch Copper Moon Episode 1030 English Subbed | Animepahe", 18, {
+    source: "anime_browser", episode_site: "animepahe.ch", position_ms: 125_000,
+  });
+  const latest = session("Copper Moon Episode 1024 English subbed - FixtureTV", 17, {
+    source: "anime_browser", position_ms: 708_000, episode_cover_id: "copper-moon-cover",
+  });
+  const older = session("COPPER MOON Episode 1021 English subbed - FixtureTV", 16, {
+    source: "anime_browser", position_ms: 401_000,
+  });
+  const seasonTen = session("Skybound Harbor S10E02", 17, { source: "anime_browser" });
+  const seasonTwo = session("Skybound Harbor Season 2 Episode 11 English Subbed - FixtureTV", 17, {
+    source: "anime_browser",
+  });
+  vi.mocked(getMediaPage).mockImplementation(async (_connection, _kind, cursor, _signal, source) =>
+    source !== "anime" ? { items: [], next_cursor: null } : cursor
+      ? { items: [older], next_cursor: null }
+      : { items: [animepahe, latest, seasonTen, seasonTwo], next_cursor: "older-anime" });
+  render(<History connection={connection} />);
+  fireEvent.click(screen.getByRole("button", { name: "Anime websites" }));
+  fireEvent.click(await screen.findByRole("button", { name: /^Copper Moon /i }));
+  expect(screen.queryByRole("button", { name: /^Watch Copper Moon /i })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: /^Episodes / }));
+  expect(screen.getByRole("heading", { name: "Episode 1024" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Episode 1030" })).toBeVisible();
+  expect(screen.getByText("2:05")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Load older activity" }));
+  const earlier = await screen.findByRole("heading", { name: "Episode 1021" });
+  expect(screen.getAllByRole("button", { name: /^Copper Moon /i })).toHaveLength(1);
+  expect(earlier.compareDocumentPosition(screen.getByRole("heading", { name: "Episode 1024" }))
+    & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText("11:48")).toBeVisible();
+  expect(screen.getByText("6:41")).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: /^Skybound Harbor / }));
+  const two = screen.getByRole("button", { name: /^Season 2 / });
+  const ten = screen.getByRole("button", { name: /^Season 10 / });
+  expect(two.compareDocumentPosition(ten) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  fireEvent.click(two);
+  expect(screen.getByRole("heading", { name: "Episode 11" })).toBeVisible();
+});
+
+it("preserves Watch in titles without the Animepahe page wrapper and in confirmed titles", () => {
+  const groups = historyGroups([
+    session("Watch This Show Episode 1 | Animepahe", 17, { episode_site: "other.example" }),
+    session("Watch This Show Episode 2", 17, { episode_site: "animepahe.ch" }),
+    session("Watch This Show Episode 3 | Animepahe", 17, {
+      episode_site: "animepahe.ch", series_id: "confirmed-series", series_title: "Watch This Show",
+      playable_kind: "episode", season_number: 1, episode_number: 3,
+    }),
+  ], "anime");
+  expect(groups.map(group => group.title)).toEqual(["Watch This Show"]);
+  expect(groups[0].children?.map(group => group.rows.length)).toEqual([1, 2]);
+});
+
 it("shows one current bookmark and opens the existing player", async () => {
   const row = session("Recorded movie", 8, {
     source: "vlc", position_ms: 11000, history_key: "file:desktop:fixture", file_path: "D:\\Movies\\Fixture.mp4",

@@ -15,6 +15,7 @@ from mediamark.api.app import create_app
 from mediamark.api.security import Credential, SecurityPolicy
 from mediamark.api.youtube_pairing import YouTubePairing
 from mediamark.catalog.service import CatalogService
+from mediamark.connectors.episode_covers import EpisodeCovers
 from mediamark.connectors.vlc.automatic import AutomaticVlc
 from mediamark.connectors.vlc.worker import VlcConnection
 from mediamark.connectors.youtube_thumbnails import YouTubeThumbnails
@@ -58,6 +59,7 @@ class LocalService:
                 )  # Reset stale runtime leases before opt-in restore.
                 work.playback.disable_source("mediamark")
                 work.playback.disable_source("youtube")
+                work.playback.disable_source("anime_browser")
                 work.commit()
             catalog = CatalogService(self._database.uow, intake.clock, intake.new_id)
             self._connection = AutomaticVlc(VlcConnection(intake), data_dir)
@@ -105,6 +107,7 @@ class LocalService:
                     local_media=self._local_media,
                     youtube=youtube,
                     youtube_thumbnails=YouTubeThumbnails(data_dir),
+                    episode_covers=EpisodeCovers(data_dir),
                     account=SupabaseAuth.installed(data_dir) if sys.platform == "win32" else None,
                 ),
                 host="127.0.0.1",

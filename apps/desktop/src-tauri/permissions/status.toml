@@ -22,3 +22,8 @@ commands.allow = ["select_media_files", "select_media_folder", "prepare_media_fi
 identifier = "allow-youtube-bookmark"
 description = "Open a validated YouTube video ID and saved timestamp in the default browser."
 commands.allow = ["open_youtube_bookmark"]
+
+[[permission]]
+identifier = "allow-episode-bookmark"
+description = "Open a validated HTTPS episode bookmark in Brave or the default browser."
+commands.allow = ["open_episode_bookmark"]

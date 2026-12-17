@@ -2,7 +2,7 @@ import type { ApiConnection, MediaRow } from "./api";
 import { Icon } from "./Icon";
 import { MediaArtwork } from "./MediaArtwork";
 import { ResumeButton } from "./ResumeButton";
-import { YouTubeThumbnail } from "./YouTubeThumbnail";
+import { MediaThumbnail } from "./MediaThumbnail";
 
 export function formatPosition(value: number | null): string {
   if (value === null) return "Position unknown";
@@ -32,12 +32,16 @@ export function MediaCard({ row, connection, watchTime, historyPlayer }: {
   row: MediaRow; connection: ApiConnection; watchTime?: string; historyPlayer?: HistoryPlayer;
 }) {
   const title = mediaTitle(row);
-  const source = row.source === "youtube" ? "YouTube" : row.source;
+  const source = row.source === "youtube" ? "YouTube" :
+    row.source === "anime_browser" ? row.episode_site || "Anime website" : row.source;
   const position = row.position_ms;
   const localSession = row.file_path && (row.source === "vlc" || row.source === "mediamark") ? row.id : undefined;
   return <li className="media-card">
     <div className="card-visual"><MediaArtwork seed={row.playable_id} />
-      {row.source === "youtube" && row.youtube_video_id && <YouTubeThumbnail key={row.youtube_video_id} connection={connection} videoId={row.youtube_video_id} />}
+      {row.source === "youtube" && row.youtube_video_id &&
+        <MediaThumbnail key={row.youtube_video_id} connection={connection} identity={row.youtube_video_id} kind="youtube" />}
+      {row.episode_cover_id &&
+        <MediaThumbnail key={row.episode_cover_id} connection={connection} identity={row.episode_cover_id} kind="episode" />}
       <span className="source-badge">{source ?? (row.file_path ? "Local file" : "Saved item")}</span><span className={`state-badge${row.state === "playing" ? " live" : ""}`}>{row.state ?? (row.completed ? "Completed" : "Saved")}</span><span className="card-film-icon"><Icon name="film" /></span></div>
     <div className="card-body">
       {row.duration_ms != null && row.duration_ms > 0 && position !== null ? <progress className="playback-progress" aria-label={`Playback position for ${title}`} value={Math.min(position, row.duration_ms)} max={row.duration_ms} /> : <div className="position-rule" />}

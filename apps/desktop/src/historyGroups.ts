@@ -5,8 +5,10 @@ export type HistoryGroup = {
   key: string;
   title: string;
   detail?: string;
-  rows: MediaRow[];
+  rows: (MediaRow & { episodeLabel?: string })[];
   children?: HistoryGroup[];
+  kind?: "anime-show" | "anime-season";
+  coverId?: string;
 };
 
 export function historyKey(row: MediaRow) {
@@ -113,11 +115,71 @@ function folders(rows: MediaRow[]): HistoryGroup[] {
   return results;
 }
 
+const animeNumbering = /^(.+?)[\s._-]+(?:season[\s._-]*(\d{1,3})[\s._-]+(?:episode|ep\.?)|s(\d{1,3})[\s._-]*e|episode|ep\.?)[\s._-]*(\d{1,4}(?:\.\d+)?)(?=$|[\s.:_–—-])/iu;
+
+function animeIdentity(row: MediaRow) {
+  const pageTitle = row.title.trim();
+  const episodeTitle = row.episode_site === "animepahe.ch" && /\s+\|\s+Animepahe$/i.test(pageTitle)
+    ? pageTitle.replace(/^Watch\s+/i, "") : pageTitle;
+  const match = animeNumbering.exec(episodeTitle);
+  const catalog = row.series_id && row.series_title && row.playable_kind === "episode";
+  const title = catalog ? row.series_title! : match?.[1].trim();
+  const seasonText = match?.[2] ?? match?.[3];
+  return {
+    row,
+    title: title || row.title,
+    name: title?.normalize("NFKC").replace(/\s+/g, " ").toLowerCase(),
+    seriesId: catalog ? row.series_id! : undefined,
+    season: (catalog ? row.season_number : undefined) ?? (seasonText === undefined ? null : Number(seasonText)),
+    episode: (catalog ? row.episode_number : undefined) ?? (match ? Number(match[4]) : null),
+  };
+}
+
+function animeShows(rows: MediaRow[]): HistoryGroup[] {
+  const episodes = rows.map(animeIdentity);
+  const knownSeries = new Map<string, Set<string>>();
+  for (const { name, seriesId } of episodes) {
+    if (!name || !seriesId) continue;
+    const identities = knownSeries.get(name) ?? new Set<string>();
+    identities.add(seriesId);
+    knownSeries.set(name, identities);
+  }
+  return Array.from(groupBy(episodes, item => {
+    const identities = item.name && knownSeries.get(item.name);
+    const catalogId = item.seriesId || (identities && identities.size === 1 ? [...identities][0] : null);
+    if (catalogId) return `catalog:${catalogId}`;
+    return item.name ? `name:${item.name}` : `unidentified:${historyKey(item.row)}`;
+  }), ([key, items]) => {
+    const show = items.find(item => item.seriesId) ?? items[0];
+    const children: HistoryGroup[] = Array.from(
+      groupBy(items, item => String(item.season)),
+      ([season, entries]) => ({
+        key: season,
+        kind: "anime-season" as const,
+        title: season === "null" ? "Episodes" : `Season ${season}`,
+        rows: entries
+          .sort((a, b) => (a.episode ?? Infinity) - (b.episode ?? Infinity))
+          .map(({ row, episode }) => ({
+            ...row,
+            episodeLabel: episode === null ? row.title : `Episode ${episode}`,
+          })),
+      }),
+    ).sort((a, b) => (a.key === "null" ? Infinity : Number(a.key)) -
+      (b.key === "null" ? Infinity : Number(b.key)));
+    return {
+      key, kind: "anime-show", title: show.title,
+      coverId: items.find(({ row }) => row.episode_cover_id)?.row.episode_cover_id,
+      rows: [], children,
+    };
+  });
+}
+
 export function historyGroups(rows: MediaRow[], source: HistorySource): HistoryGroup[] {
   const dated = rows.map(row => ({ row, date: dateOf(row) }));
   dated.sort((a, b) => (b.date?.getTime() ?? -Infinity) - (a.date?.getTime() ?? -Infinity)
     || (b.row.first_ingest_ordinal ?? 0) - (a.row.first_ingest_ordinal ?? 0));
   if (source === "local") return folders(dated.map(({ row }) => row));
+  if (source === "anime") return animeShows(dated.map(({ row }) => row));
   return Array.from(groupBy(dated, ({ date }) => date?.toDateString() ?? ""), ([key, items]) => ({
     key, title: items[0].date ? dayFormat.format(items[0].date) : "Date unavailable",
     rows: items.map(({ row }) => row),

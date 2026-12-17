@@ -36,9 +36,16 @@ class IntakeService:
         youtube_channel: str | None = None,
         youtube_category: str | None = None,
         youtube_description: str | None = None,
+        episode_path: str | None = None,
     ) -> dict:
         # Do not trust an unchecked Pydantic copy or payload IDs as authorization.
         dto = PlaybackEventV1.model_validate(dto.wire_dict())
+        if episode_path is not None and (
+            dto.source != "anime_browser"
+            or not re.fullmatch(r"/[a-zA-Z0-9._~-][a-zA-Z0-9._~/-]{0,1022}", episode_path)
+            or any(part in (".", "..") for part in episode_path.split("/"))
+        ):
+            raise PlaybackError("invalid_episode_page", 422)
         if source_path is not None:
             if (
                 type(source_path) is not str
@@ -99,12 +106,12 @@ class IntakeService:
                     raise PlaybackError("monotonic_conflict", 422)
             stored = store.append(event, canonical_event_bytes(dto).decode("utf-8"), digest, now)
             if any(value is not None for value in (
-                display_label, source_path, youtube_channel, youtube_category, youtube_description,
+                display_label, source_path, episode_path, youtube_channel, youtube_category, youtube_description,
             )):
                 store.label_source(
                     event.session_id, display_label.strip() if display_label else None, source_path,
                     youtube_channel=youtube_channel, youtube_category=youtube_category,
-                    youtube_description=youtube_description,
+                    youtube_description=youtube_description, episode_path=episode_path,
                 )
             projection = store.project_session(event.session_id, stored, self.reducer)
             store.save_projection(event.session_id, projection, now)
@@ -122,7 +129,7 @@ class IntakeService:
         if kind not in {"sessions", "progress"} or not 1 <= limit <= 200:
             raise PlaybackError("invalid_query", 422)
         if history is not None and (
-            kind != "sessions" or history not in {"all", "youtube", "local"}
+            kind != "sessions" or history not in {"all", "youtube", "local", "anime"}
         ):
             raise PlaybackError("invalid_query", 422)
         with self.uow() as work:

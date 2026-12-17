@@ -190,7 +190,8 @@ pub fn run() {
             native_player::native_player_available,
             native_player::native_pointer_activity,
             native_player::native_player,
-            youtube::open_youtube_bookmark
+            youtube::open_youtube_bookmark,
+            youtube::open_episode_bookmark
         ])
         .on_page_load(move |webview, payload| {
             if webview.label() != "main"

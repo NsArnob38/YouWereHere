@@ -3,13 +3,16 @@ import { getMediaPage, LocalApiError, type ApiConnection, type HistorySource, ty
 import { historyDate, historyGroups, historyKey, mergeHistory, type HistoryGroup } from "./historyGroups";
 import { Icon } from "./Icon";
 import { localFromHistory, type LocalItem } from "./localMedia";
-import { MediaCard, type HistoryPlayer } from "./MediaCard";
+import { formatPosition, MediaCard, type HistoryPlayer } from "./MediaCard";
+import { MediaThumbnail } from "./MediaThumbnail";
+import { ResumeButton } from "./ResumeButton";
 import { useMediaFeed } from "./useMediaFeed";
 
 const sources: { id: HistorySource; label: string }[] = [
   { id: "all", label: "All activity" },
   { id: "youtube", label: "YouTube" },
   { id: "local", label: "Local files" },
+  { id: "anime", label: "Anime websites" },
 ];
 
 function countRows(group: HistoryGroup): number {
@@ -22,20 +25,37 @@ function HistoryDisclosure({ group, connection, local, initiallyOpen, historyPla
   const [open, setOpen] = useState(initiallyOpen);
   const panelId = useId();
   const count = countRows(group);
-  return <section className="history-group">
+  const anime = group.kind === "anime-show" || group.kind === "anime-season";
+  return <section className={`history-group${group.kind === "anime-show" ? " anime-history-show" : ""}`}>
     <button type="button" className="history-group-button" aria-expanded={open} aria-controls={panelId}
+      aria-labelledby={anime ? `${panelId}-label ${panelId}-count` : undefined}
       onClick={() => setOpen(value => !value)}>
       <span className="history-chevron"><Icon name="arrow" /></span>
-      <Icon name={local ? "folder" : "clock"} />
-      <span className="history-group-label"><strong>{group.title}</strong>{group.detail && <span>{group.detail}</span>}</span>
-      <span className="history-count">{count} {count === 1 ? "item" : "items"}</span>
+      {group.kind === "anime-show" ? <span className="anime-history-poster" aria-hidden="true">
+        <Icon name="film" />
+        {group.coverId && <MediaThumbnail key={group.coverId} connection={connection} identity={group.coverId} kind="episode" />}
+      </span> : <Icon name={anime ? "film" : local ? "folder" : "clock"} />}
+      <span className="history-group-label" id={anime ? `${panelId}-label` : undefined}>
+        <strong>{group.title}</strong>{group.detail && <span>{group.detail}</span>}</span>
+      <span className="history-count" id={anime ? `${panelId}-count` : undefined}>{count} {anime ? (count === 1 ? "episode" : "episodes") :
+        (count === 1 ? "item" : "items")}</span>
     </button>
     <div id={panelId} className="history-group-panel" hidden={!open}>
       {open && <>
         {group.children?.map(child => <HistoryDisclosure key={child.key} group={child}
           connection={connection} local={local} initiallyOpen={false} historyPlayer={historyPlayer} />)}
-        {group.rows.length > 0 && <ul className="media-grid">{group.rows.map(row => <MediaCard
-          key={historyKey(row)} row={row} connection={connection} watchTime={historyDate(row, local)} historyPlayer={historyPlayer} />)}</ul>}
+        {group.rows.length > 0 && (anime ? <ul className="anime-episode-list">{group.rows.map(row => {
+          const date = historyDate(row, true);
+          return <li key={historyKey(row)} className="anime-episode-row">
+            <div>
+              <h3 title={row.title}>{row.episodeLabel}</h3>
+              <p>{[row.episode_site, date].filter(Boolean).join(" · ")}</p>
+              <ResumeButton connection={connection} row={row} />
+            </div>
+            <span><Icon name="clock" /> {formatPosition(row.position_ms)}</span>
+          </li>;
+        })}</ul> : <ul className="media-grid">{group.rows.map(row => <MediaCard
+          key={historyKey(row)} row={row} connection={connection} watchTime={historyDate(row, local)} historyPlayer={historyPlayer} />)}</ul>)}
       </>}
     </div>
   </section>;
@@ -132,9 +152,11 @@ function HistoryFeed({ connection, source, onPlay, playerActive }: {
     {!latest.page && !latest.failed && !older && <div role="status" className="empty-state">Loading history…</div>}
     {latest.page && !rows.length && <div className="empty-state"><Icon name="history" /><p>No activity in this view yet.</p></div>}
     {groups.length > 0 && <>
-      <p className="history-scope">{rows.length} {rows.length === 1 ? "item" : "items"} loaded</p>
+      <p className="history-scope">{source === "anime"
+        ? `${groups.length} series · ${rows.length} ${rows.length === 1 ? "episode" : "episodes"} loaded`
+        : `${rows.length} ${rows.length === 1 ? "item" : "items"} loaded`}</p>
       <div className="history-groups">{groups.map((group, index) => <HistoryDisclosure key={group.key} group={group}
-        local={source === "local"} connection={connection} initiallyOpen={index === 0} historyPlayer={historyPlayer} />)}</div>
+        local={source === "local"} connection={connection} initiallyOpen={source !== "anime" && index === 0} historyPlayer={historyPlayer} />)}</div>
     </>}
     {next && <div className="pagination">
       <button type="button" disabled={loading} onClick={() => void loadOlder()}>

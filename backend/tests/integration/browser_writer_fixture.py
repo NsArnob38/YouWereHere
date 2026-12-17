@@ -13,6 +13,7 @@ import uvicorn
 from mediamark.api.app import create_app
 from mediamark.api.security import Credential, SecurityPolicy
 from mediamark.api.youtube_pairing import YouTubePairing
+from mediamark.connectors.episode_covers import EpisodeCovers
 from mediamark.db.database import Database
 from mediamark.ingestion.service import IntakeService
 
@@ -20,7 +21,7 @@ from mediamark.ingestion.service import IntakeService
 def main():
     config = json.loads(sys.stdin.readline())
     origin = config["origin"].encode("ascii")
-    credential = Credential(config["token"], frozenset({"connectors:write", "media:read"}))
+    credential = Credential(config["token"], frozenset({"connectors:write", "media:read", "status:read"}))
 
     with (
         TemporaryDirectory(prefix="mediamark-browser-writer-") as root,
@@ -30,9 +31,13 @@ def main():
         listener.bind(("127.0.0.1", 0))
         listener.listen()
         port = listener.getsockname()[1]
-        policy = SecurityPolicy(port, "http://tauri.localhost", credential)
+        policy = SecurityPolicy(port, config.get("desktop_origin", "http://tauri.localhost"), credential)
         intake = IntakeService(db.uow, lambda: "2026-12-07T00:00:00.000Z", lambda: str(uuid4()))
-        app = create_app(policy, intake=intake, youtube=YouTubePairing(intake))
+        pairing = YouTubePairing(intake)
+        app = create_app(
+            policy, storage_probe=db.check_ready, intake=intake, youtube=pairing,
+            episode_covers=EpisodeCovers(Path(root)),
+        )
         posts_from_extension = 0
 
         async def count_browser_posts(scope, receive, send):
@@ -53,17 +58,28 @@ def main():
             server.should_exit = True
 
         threading.Thread(target=shutdown_on_eof, daemon=True).start()
-        print(json.dumps({"port": port}), flush=True)
+        discovery = {"port": port}
+        if config.get("episodes"):
+            extension = config["origin"].removeprefix("chrome-extension://")
+            writer = pairing.approve(extension)
+            discovery["grant"] = pairing.native_grant(extension, writer, port)
+        print(json.dumps(discovery), flush=True)
         server.run(sockets=[listener])
         db.close()
         with Database(Path(root)) as reopened:
             recovered = IntakeService(reopened.uow, intake.clock, intake.new_id)
             recovered.recover()
             progress = recovered.page("progress", None, 10)["items"]
+        covers = EpisodeCovers(Path(root))
+        cover_count = sum(
+            covers.get(item["episode_cover_id"]) is not None
+            for item in progress if "episode_cover_id" in item
+        )
         print(
             json.dumps(
                 {
                     "positions": [item["position_ms"] for item in progress],
+                    "episode_cover_count": cover_count,
                     "posts_from_extension": posts_from_extension,
                 }
             ),

@@ -18,6 +18,11 @@ KEY = rf"Software\Google\Chrome\NativeMessagingHosts\{HOST}"
 VAULT = "MediaMark/Chrome/YouTube/runtime-v1"
 EXTENSION = re.compile(r"[a-p]{32}")
 MAX_FRAME = 4096
+BROWSER_VAULT_BYTES = 2048
+
+
+def browser_secrets() -> WindowsSecrets:
+    return WindowsSecrets(read_limit=BROWSER_VAULT_BYTES)
 
 
 def windows_unpacked_extension_id(path: Path) -> str:
@@ -90,7 +95,7 @@ class ChromeBridge:
             or data_dir.resolve() != (Path(local) / "io.mediamark.desktop").resolve()
         ):
             return None
-        return cls(data_dir, Path(sys.executable), WindowsSecrets())
+        return cls(data_dir, Path(sys.executable), browser_secrets())
 
     def registered_extension(self) -> str | None:
         import winreg
@@ -156,7 +161,10 @@ class ChromeBridge:
         birth = process_birth(pid)
         if birth is None:
             raise PlaybackError("youtube_registration_failed", 503)
-        self.secrets.write(VAULT, json.dumps({"pid": pid, "birth": birth, "grant": grant}))
+        record = json.dumps({"pid": pid, "birth": birth, "grant": grant}, separators=(",", ":"))
+        if len(record.encode("utf-16-le")) > BROWSER_VAULT_BYTES:
+            raise PlaybackError("youtube_registration_failed", 503)
+        self.secrets.write(VAULT, record)
         self.published = True
 
     def close(self):

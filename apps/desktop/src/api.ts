@@ -93,10 +93,19 @@ export async function apiGet(connection: ApiConnection, path: string, signal: Ab
 
 export async function getYouTubeThumbnail(connection: ApiConnection, videoId: string, signal: AbortSignal): Promise<Blob | null> {
   if (videoId.length !== 11 || !/^[A-Za-z0-9_-]+$/.test(videoId)) return null;
-  const response = await localRequest(connection, `/api/v1/youtube/thumbnails/${videoId}`, signal);
+  return getCardImage(connection, `/api/v1/youtube/thumbnails/${videoId}`, 128 * 1024, signal);
+}
+
+export async function getEpisodeCover(connection: ApiConnection, coverId: string, signal: AbortSignal): Promise<Blob | null> {
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(coverId)) return null;
+  return getCardImage(connection, `/api/v1/episode-covers/${coverId}`, 16 * 1024, signal);
+}
+
+async function getCardImage(connection: ApiConnection, path: string, limit: number, signal: AbortSignal) {
+  const response = await localRequest(connection, path, signal);
   if (!response.ok || response.headers.get("Content-Type") !== "image/jpeg") return null;
   const image = await response.blob();
-  return image.size > 0 && image.size <= 128 * 1024 ? image : null;
+  return image.size > 0 && image.size <= limit ? image : null;
 }
 
 export type CatalogKind = "media-items" | "playable-items" | "source-assets";
@@ -154,6 +163,9 @@ export type MediaRow = {
   youtube_channel?: string;
   youtube_category?: string;
   youtube_description?: string;
+  episode_site?: string;
+  episode_path?: string;
+  episode_cover_id?: string;
   duration_ms?: number | null;
   last_session_id?: string;
   started_at?: string | null;
@@ -166,7 +178,7 @@ export type MediaRow = {
   history_key?: string;
 };
 export type MediaPage = { items: MediaRow[]; next_cursor: string | null };
-export type HistorySource = "all" | "youtube" | "local";
+export type HistorySource = "all" | "youtube" | "local" | "anime";
 
 export type YouTubeCategoryVideo = {
   youtube_video_id: string;

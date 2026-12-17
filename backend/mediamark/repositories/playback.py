@@ -1,5 +1,6 @@
 """SQLite playback adapter; every method is confined to its owning Unit of Work."""
 
+import hashlib
 import json
 import re
 from functools import wraps
@@ -106,6 +107,17 @@ class SqlAlchemyPlaybackRepository:
             is not None
         )
 
+    def episode_asset(self, device: str, connector: str, key: str) -> str | None:
+        self._check()
+        return self.session.scalar(
+            select(SourceAssetsRow.id).where(
+                SourceAssetsRow.device_id == device,
+                SourceAssetsRow.connector_instance_id == connector,
+                SourceAssetsRow.provider == "anime_browser",
+                SourceAssetsRow.source_key == key,
+            )
+        )
+
     def __init__(self, session, guard, cache):
         self.session = session
         self.guard = guard
@@ -124,11 +136,12 @@ class SqlAlchemyPlaybackRepository:
         self._check(True)
         # This milestone supports one local device for this source. Reuse its
         # persisted connector binding, never infer identity from a display name.
+        desktop_sources = ("vlc", "mediamark", "anime_browser")
         devices = set(
             self.session.scalars(
                 select(ConnectorInstancesRow.device_id).where(
-                    ConnectorInstancesRow.source.in_(["vlc", "mediamark"])
-                    if source in {"vlc", "mediamark"}
+                    ConnectorInstancesRow.source.in_(desktop_sources)
+                    if source in desktop_sources
                     else ConnectorInstancesRow.source == source
                 )
             )
@@ -236,21 +249,24 @@ class SqlAlchemyPlaybackRepository:
                 raise PlaybackError("session_binding_conflict")
             return
         if not asset:
+            peer_sources = (
+                ("anime_browser",) if event.source == "anime_browser" else ("vlc", "mediamark")
+            )
             peers = (
                 set(
                     self.session.scalars(
                         select(SourceAssetsRow.playable_id).where(
                             SourceAssetsRow.device_id == event.device_id,
                             SourceAssetsRow.source_key == event.source_item_key,
-                            SourceAssetsRow.provider.in_(["vlc", "mediamark"]),
+                            SourceAssetsRow.provider.in_(peer_sources),
                         )
                     )
                 )
-                if event.source in {"vlc", "mediamark"}
+                if event.source in {"vlc", "mediamark", "anime_browser"}
                 else set()
             )
             if len(peers) == 1:
-                playable_id = peers.pop()  # Exact same local file, never a title guess.
+                playable_id = peers.pop()
             else:
                 self.session.add(
                     PlayableItemsRow(
@@ -288,12 +304,15 @@ class SqlAlchemyPlaybackRepository:
         self, session: str, label: str | None, path: str | None = None, *,
         youtube_channel: str | None = None, youtube_category: str | None = None,
         youtube_description: str | None = None,
+        episode_path: str | None = None,
     ):
         self._check(True)
         header = self.session.get(PlaybackSessionsRow, session)
         asset = self.session.get(SourceAssetsRow, header.source_asset_id)
         if path is not None:
             asset.file_path = path
+        if asset.provider == "anime_browser" and episode_path:
+            asset.source_url = "https://" + asset.source_key.partition(":")[0] + episode_path
         if asset.provider == "youtube":
             if youtube_channel:
                 asset.youtube_channel = youtube_channel
@@ -684,7 +703,7 @@ class SqlAlchemyPlaybackRepository:
                     "playable_id": playable.id,
                     "identity_status": playable.identity_status,
                     "source": asset.provider,
-                    **_youtube_bookmark(asset),
+                    **_bookmark_metadata(asset, playable.display_title),
                     **({"youtube_description": asset.youtube_description}
                        if history == "youtube" and asset.youtube_description else {}),
                     "file_path": asset.file_path,
@@ -750,7 +769,7 @@ class SqlAlchemyPlaybackRepository:
                     "current_session_completed": bool(row.current_session_completed),
                     "last_session_id": row.last_session_id,
                     "source": asset.provider,
-                    **_youtube_bookmark(asset),
+                    **_bookmark_metadata(asset, playable.display_title),
                     "file_path": asset.file_path,
                     "updated_at": row.updated_at,
                 }
@@ -767,9 +786,22 @@ class SqlAlchemyPlaybackRepository:
 def _history_rows(source: str):
     session = PlaybackSessionsRow
     asset = SourceAssetsRow
+    episode_key = literal("anime:") + asset.device_id + ":" + asset.playable_id
+    matching_anime = aliased(SourceAssetsRow)
+    linked_to_anime = (
+        select(matching_anime.id)
+        .where(
+            matching_anime.provider == "anime_browser",
+            matching_anime.device_id == asset.device_id,
+            matching_anime.playable_id == asset.playable_id,
+        )
+        .exists()
+    )
+    local = asset.provider.in_(("vlc", "mediamark"))
     key = case(
+        ((asset.provider == "anime_browser") | (local & linked_to_anime & (source == "all")), episode_key),
         (
-            asset.provider.in_(("vlc", "mediamark")),
+            local,
             literal("file:") + asset.device_id + ":" + asset.source_key,
         ),
         (asset.provider == "youtube", literal("youtube:") + asset.source_key),
@@ -790,12 +822,38 @@ def _history_rows(source: str):
     ).join(asset, session.source_asset_id == asset.id)
     if source == "youtube":
         rows = rows.where(asset.provider == "youtube")
+    elif source == "anime":
+        rows = rows.where(asset.provider == "anime_browser")
     elif source == "local":
         rows = rows.where(asset.provider.in_(("vlc", "mediamark")))
     return rows.subquery()
 
 
-def _youtube_bookmark(asset: SourceAssetsRow) -> dict[str, str]:
+def _legacy_episode_path(host: str, digest: str, title: str) -> str | None:
+    # Earlier captures kept only SHA-256([host, pathname, lowercased page label]).
+    label = title.lower()
+    stem = re.split(r"\s+[|??-]\s+", label.removeprefix("watch "))[0]
+    slug = re.sub(r"[^a-z0-9]+", "-", stem).strip("-")
+    if not slug:
+        return None
+    for path in (f"/{slug}/", f"/{slug}"):
+        data = json.dumps([host, path, label], ensure_ascii=False, separators=(",", ":"))
+        if hashlib.sha256(data.encode()).hexdigest() == digest:
+            return path
+    return None
+
+
+def _bookmark_metadata(asset: SourceAssetsRow, title: str) -> dict[str, str]:
+    if asset.provider == "anime_browser":
+        host, _, digest = asset.source_key.partition(":")
+        if re.fullmatch(r"[a-z0-9.-]{1,253}", host) and re.fullmatch(r"[0-9a-f]{64}", digest):
+            metadata = {"episode_site": host, "episode_cover_id": asset.id}
+            origin = "https://" + host
+            path = (asset.source_url.removeprefix(origin) if asset.source_url
+                    else _legacy_episode_path(host, digest, title))
+            if path and path.startswith("/"):
+                metadata["episode_path"] = path
+            return metadata
     if asset.provider == "youtube" and re.fullmatch(r"[A-Za-z0-9_-]{11}", asset.source_key):
         metadata = {"youtube_video_id": asset.source_key}
         if asset.youtube_channel:

@@ -18,6 +18,11 @@ from mediamark.api.connections import register_connections
 from mediamark.api.local_media import register_local_media
 from mediamark.api.resume import register_resume
 from mediamark.api.security import (
+    EPISODE_COVERS_PATH,
+    EPISODE_KEY_HEADER,
+    EPISODE_PATH,
+    EPISODE_TITLE_HEADER,
+    EPISODE_PAGE_HEADER,
     YOUTUBE_METADATA_HEADERS,
     SecurityMiddleware,
     SecurityPolicy,
@@ -25,6 +30,7 @@ from mediamark.api.security import (
 )
 from mediamark.api.youtube_pairing import YouTubePairing, register_youtube_pairing
 from mediamark.catalog.service import CatalogService
+from mediamark.connectors.episode_covers import EpisodeCovers
 from mediamark.connectors.vlc.automatic import AutomaticVlc
 from mediamark.connectors.vlc.worker import VlcConnection
 from mediamark.connectors.youtube_thumbnails import VIDEO_ID, YouTubeThumbnails
@@ -47,6 +53,7 @@ def create_app(
     local_media: LocalMediaService | None = None,
     youtube: YouTubePairing | None = None,
     youtube_thumbnails: YouTubeThumbnails | None = None,
+    episode_covers: EpisodeCovers | None = None,
     account: SupabaseAuth | None = None,
 ) -> FastAPI:
     @asynccontextmanager
@@ -88,6 +95,7 @@ def create_app(
         )
 
     @app.post("/api/v1/playback-events")
+    @app.post(EPISODE_PATH)
     async def accept_event(request: Request):
         if intake is None:
             raise PlaybackError("not_ready", 503)
@@ -105,7 +113,15 @@ def create_app(
             event = parse_event_json(await request.body())
         except (ValidationError, EventDecodeError):
             raise PlaybackError("invalid_event", 422) from None
-        if youtube is not None and credential is not policy.credential:
+        if request.url.path == EPISODE_PATH:
+            if youtube is None:
+                raise PlaybackError("not_ready", 503)
+            result = await run_in_threadpool(
+                youtube.accept_episode, event, credential,
+                request.headers.get(EPISODE_TITLE_HEADER.decode("ascii")),
+                request.headers.get(EPISODE_PAGE_HEADER.decode("ascii")),
+            )
+        elif youtube is not None and credential is not policy.credential:
             labels = [request.headers.get(header.decode("ascii")) for header in YOUTUBE_METADATA_HEADERS]
             result = await run_in_threadpool(youtube.accept, event, credential, *labels)
         else:
@@ -120,7 +136,7 @@ def create_app(
         request: Request,
         cursor: str | None = Query(default=None, max_length=100),
         limit: int = Query(default=50, ge=1, le=200),
-        history: Literal["all", "youtube", "local"] | None = None,
+        history: Literal["all", "youtube", "local", "anime"] | None = None,
     ):
         if intake is None:
             raise PlaybackError("not_ready", 503)
@@ -129,9 +145,36 @@ def create_app(
             for key in request.query_params
         ):
             raise PlaybackError("invalid_query", 422)
-        return await run_in_threadpool(
+        page = await run_in_threadpool(
             intake.page, request.url.path.rsplit("/", 1)[-1], cursor, limit, history=history
         )
+        if episode_covers is not None:
+            return await run_in_threadpool(episode_covers.mark_available, page)
+        return page
+
+    @app.post(EPISODE_COVERS_PATH, status_code=204)
+    async def upload_episode_cover(request: Request):
+        if youtube is None or episode_covers is None:
+            raise PlaybackError("not_ready", 503)
+        if request.query_params:
+            raise PlaybackError("invalid_query", 422)
+        if request.headers.get("content-type") != "image/jpeg":
+            raise PlaybackError("unsupported_content_type", 415)
+        await run_in_threadpool(
+            youtube.accept_cover, request.state.credential,
+            request.headers.get(EPISODE_KEY_HEADER.decode("ascii"), ""),
+            await request.body(), episode_covers,
+        )
+        return Response(status_code=204)
+
+    @app.get(EPISODE_COVERS_PATH + "/{identity}")
+    def episode_cover(identity: str, request: Request):
+        if request.query_params:
+            raise PlaybackError("invalid_query", 422)
+        image = episode_covers.get(identity) if episode_covers is not None else None
+        if image is None:
+            raise PlaybackError("cover_unavailable", 404)
+        return Response(image, media_type="image/jpeg")
 
     @app.get("/api/v1/youtube/category-history")
     def youtube_category_history(
@@ -218,6 +261,7 @@ def create_app(
         SecurityMiddleware,
         policy=policy,
         browser_writer=(lambda: youtube.writer) if youtube is not None else None,
+        episode_writer=(lambda: youtube.episode_writer) if youtube is not None else None,
         **kwargs,
     )
     return app

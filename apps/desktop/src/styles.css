@@ -114,6 +114,7 @@ h1, h2, h3, h4 { overflow-wrap: anywhere; }
 .card-visual { aspect-ratio: 1.65; border-radius: 7px; overflow: hidden; position: relative; }
 .youtube-thumbnail { position: absolute; inset: 0; pointer-events: none; }
 .youtube-thumbnail img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.episode-cover img { object-fit: contain; background: rgb(12 12 16 / 65%); }
 .card-visual:has(.youtube-thumbnail img) .card-film-icon { display: none; }
 .history-sources { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; }
 .history-sources button { border: 1px solid #5c515b; border-radius: 8px; background: #221f27; padding: 8px 14px; }
@@ -136,6 +137,20 @@ h1, h2, h3, h4 { overflow-wrap: anywhere; }
 .history-group-panel { padding: 0 12px 12px; }
 .history-group-panel > .history-group + .history-group { margin-top: 7px; }
 .history-group-panel > .media-grid { margin-top: 0; }
+.anime-history-poster {
+  position: relative; display: grid; place-items: center; width: 46px; aspect-ratio: 2 / 3;
+  overflow: hidden; border-radius: 5px; background: #2e2635; color: #ffad7f;
+}
+.anime-history-poster .episode-cover img { object-fit: cover; }
+.anime-history-show > .history-group-button strong { font-size: 1rem; }
+.anime-episode-list { list-style: none; padding: 0; margin: 0; }
+.anime-episode-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px;
+  padding: 10px 4px; border-top: 1px solid #423943;
+}
+.anime-episode-row h3 { margin: 0; font-size: .85rem; overflow-wrap: anywhere; }
+.anime-episode-row p { margin: 3px 0 0; color: #bbafbb; font-size: .74rem; overflow-wrap: anywhere; }
+.anime-episode-row > span { display: flex; align-items: center; gap: 5px; color: #ffad7f; font-size: .8rem; }
 .history-watch-time { margin: 3px 0; }
 .source-badge, .state-badge { position: absolute; top: 10px; padding: 4px 6px; font-size: 7px; text-transform: uppercase; font-weight: 650; letter-spacing: .6px; border-radius: 4px; background: #11131bd9; border: 1px solid #ffffff12; color: #dddce1; }
 .source-badge { left: 9px; }
@@ -172,6 +187,8 @@ h1, h2, h3, h4 { overflow-wrap: anywhere; }
 @keyframes orbit { to { transform: rotate(360deg); } }
 .pagination { margin-top: 20px; display: flex; justify-content: flex-end; gap: 9px; flex-wrap: wrap; }
 .resume-action { margin: 12px 0 5px; }
+.episode-resume { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0; }
+.episode-resume p { flex-basis: 100%; }
 .resume-button { display: inline-flex; align-items: center; gap: 7px; font-size: 11px; color: #f2ba91; border-color: #eb9b6238; background: #ee975c12; }
 .resume-button .icon { width: 13px; height: 13px; }
 .resume-action p { font-size: 11px; line-height: 1.7; color: #d1c1b8; margin-top: 10px; }

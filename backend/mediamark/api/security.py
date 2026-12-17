@@ -22,6 +22,11 @@ YOUTUBE_DESCRIPTION_HEADER = b"x-mediamark-youtube-description"
 YOUTUBE_METADATA_HEADERS = (
     YOUTUBE_TITLE_HEADER, YOUTUBE_CHANNEL_HEADER, YOUTUBE_CATEGORY_HEADER, YOUTUBE_DESCRIPTION_HEADER,
 )
+EPISODE_PATH = "/api/v1/episode-observations"
+EPISODE_PAGE_HEADER = b"x-mediamark-episode-page"
+EPISODE_TITLE_HEADER = b"x-mediamark-episode-title"
+EPISODE_COVERS_PATH = "/api/v1/episode-covers"
+EPISODE_KEY_HEADER = b"x-mediamark-episode-key"
 logger = logging.getLogger("mediamark.api")
 
 
@@ -88,11 +93,13 @@ class SecurityMiddleware:
         policy: SecurityPolicy,
         clock: Callable[[], float] = time.monotonic,
         browser_writer: Callable[[], tuple[str, Credential] | None] | None = None,
+        episode_writer: Callable[[], tuple[str, Credential] | None] | None = None,
     ):
         self.app = app
         self.policy = policy
         self.limiter = TokenBucket(policy, clock)
         self.browser_writer = browser_writer
+        self.episode_writer = episode_writer
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send):
         if scope["type"] == "websocket":
@@ -157,6 +164,9 @@ class SecurityMiddleware:
             b"content-length",
             b"transfer-encoding",
             *YOUTUBE_METADATA_HEADERS,
+            EPISODE_TITLE_HEADER,
+            EPISODE_PAGE_HEADER,
+            EPISODE_KEY_HEADER,
         ):
             if len(values.get(key, [])) > 1:
                 await reject(
@@ -172,14 +182,19 @@ class SecurityMiddleware:
             return
         origins = values.get(b"origin")
         credential = self.policy.credential
-        writer = self.browser_writer() if self.browser_writer else None
+        path = scope["path"]
+        writer_for_path = {
+            "/api/v1/playback-events": self.browser_writer,
+            EPISODE_PATH: self.episode_writer,
+            EPISODE_COVERS_PATH: self.episode_writer,
+        }.get(path)
+        writer = writer_for_path() if writer_for_path else None
         if origins is not None:
             if origins == [self.policy.origin.encode("ascii")]:
                 cors_origin = self.policy.origin
             elif (
                 writer
                 and origins == [writer[0].encode("ascii")]
-                and scope["path"] == "/api/v1/playback-events"
                 and scope["method"] in {"POST", "OPTIONS"}
             ):
                 cors_origin, credential = writer
@@ -187,14 +202,20 @@ class SecurityMiddleware:
                 await reject(403, "origin_denied", "Request origin is not allowed.")
                 return
         browser_event = credential is not self.policy.credential
-        if any(header in values for header in YOUTUBE_METADATA_HEADERS) and not browser_event:
+        browser_headers = ()
+        if browser_event:
+            browser_headers = {
+                EPISODE_PATH: (EPISODE_TITLE_HEADER, EPISODE_PAGE_HEADER),
+                EPISODE_COVERS_PATH: (EPISODE_KEY_HEADER,),
+            }.get(path, YOUTUBE_METADATA_HEADERS)
+        private_headers = (*YOUTUBE_METADATA_HEADERS, EPISODE_TITLE_HEADER, EPISODE_PAGE_HEADER, EPISODE_KEY_HEADER)
+        if any(header in values and header not in browser_headers for header in private_headers):
             await reject(403, "scope_denied", "This metadata requires an approved browser writer.")
             return
 
         if scope["method"] == "OPTIONS":
             allowed_headers = [b"authorization", b"content-type"]
-            if browser_event:
-                allowed_headers.extend(YOUTUBE_METADATA_HEADERS)
+            allowed_headers.extend(browser_headers)
             if (
                 values.get(b"content-length") not in (None, [b"0"])
                 or b"transfer-encoding" in values
@@ -202,7 +223,10 @@ class SecurityMiddleware:
                 await reject(400, "invalid_preflight", "Preflight requests must have no body.")
                 return
             requested_methods = values.get(b"access-control-request-method")
-            allowed_method = b"POST" if scope["path"] == "/api/v1/playback-events" else b"GET"
+            allowed_method = (
+                b"POST" if path in {"/api/v1/playback-events", EPISODE_PATH, EPISODE_COVERS_PATH}
+                else b"GET"
+            )
             if re.fullmatch(r"/api/v1/sessions/[0-9a-f-]{36}/resume", scope["path"]):
                 allowed_method = b"POST"
             catalog_write = (
@@ -290,10 +314,14 @@ class SecurityMiddleware:
                 return
             required = {
                 "/api/v1/playback-events": "events:write",
+                EPISODE_PATH: "episodes:write",
+                EPISODE_COVERS_PATH: "episodes:write",
                 "/api/v1/sessions": "media:read",
                 "/api/v1/progress": "media:read",
                 "/api/v1/youtube/category-history": "media:read",
             }.get(scope["path"])
+            if path.startswith(EPISODE_COVERS_PATH + "/"):
+                required = "media:read"
             if scope["path"] == "/api/v1/account" or scope["path"].startswith("/api/v1/account/"):
                 required = "account:manage"
             if re.fullmatch(r"/api/v1/sessions/[^/]+/resume", scope["path"]):

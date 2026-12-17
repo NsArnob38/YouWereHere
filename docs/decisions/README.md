@@ -48,3 +48,5 @@ These decisions establish the Phase 1 design baseline; implementation evidence i
 | [042](ADR-042-optional-app-account.md) | Optional Supabase sign-in on Windows |
 | [043](ADR-043-startup-account-choice.md) | Startup welcome, offline guest entry and Google sign-in |
 | [044](ADR-044-profile-taste-wall.md) | Read-only Taste Wall and optional YouTube watch-page labels |
+| [045](ADR-045-windows-desktop-focus.md) | Windows desktop and the companion YouTube extension are the active scope |
+| [046](ADR-046-cross-site-anime-bookmarks.md) | Proposed Chrome tracking and one local bookmark per confirmed anime episode |

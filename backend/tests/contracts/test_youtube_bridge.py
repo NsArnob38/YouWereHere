@@ -1,4 +1,5 @@
 import json
+import sys
 from io import BytesIO
 from uuid import uuid4
 
@@ -203,3 +204,31 @@ def test_invalid_native_frame_never_reads_credentials():
     )
     assert result == 2
     assert output.getvalue() == b""
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="requires Windows Credential Manager")
+def test_native_discovery_reads_both_writers_from_windows_vault(tmp_path, monkeypatch):
+    target = f"MediaMark/Test/Browser/{uuid4()}"
+    monkeypatch.setattr(browser_bridge, "VAULT", target)
+    payload = b'{"kind":"youtube_grant"}'
+
+    with Database(tmp_path) as db:
+        intake = IntakeService(db.uow, lambda: NOW, lambda: str(uuid4()))
+        pairing = YouTubePairing(intake)
+        writer = pairing.approve(EXTENSION)
+        grant = pairing.native_grant(EXTENSION, writer, 41001)
+        bridge = browser_bridge.ChromeBridge(tmp_path, tmp_path / "fixture.exe", browser_bridge.browser_secrets())
+        try:
+            bridge.publish(grant)
+            # This payload crossed the previous general-purpose read limit.
+            record = browser_bridge.browser_secrets().read(target)
+            assert record is not None and len(record.encode("utf-16-le")) > 1024
+            output = BytesIO()
+            status = browser_bridge.native_message(
+                EXTENSION, BytesIO(len(payload).to_bytes(4, "little") + payload),
+                output, browser_bridge.browser_secrets(),
+            )
+            assert status == 0
+            assert json.loads(output.getvalue()[4:]) == {"ready": True, "grant": grant}
+        finally:
+            bridge.close()

@@ -22,6 +22,13 @@
       <button id="automatic" class="primary" type="button" disabled>Enable automatic tracking</button>
       <p id="status" class="notice" role="status"></p>
       <p class="privacy">Watch progress is saved locally in MediaMark.</p>
+      <section id="episode-site" hidden aria-labelledby="episode-site-heading">
+        <h2 id="episode-site-heading"></h2>
+        <p id="episode-site-status" role="status">Checking site access…</p>
+        <button id="episode-site-toggle" type="button" disabled>Track this site</button>
+        <button id="episode-site-desktop" type="button" hidden>Enable desktop saving</button>
+        <button id="episode-player-access" type="button" hidden>Allow embedded player</button>
+      </section>
       <details>
         <summary>Troubleshooting</summary>
         <label>Extension ID <input id="extension-id" readonly spellcheck="false"></label>
@@ -32,5 +39,6 @@
       </details>
     </main>
     <script src="popup.js"></script>
+    <script type="module" src="site-popup.js"></script>
   </body>
 </html>

@@ -101,6 +101,9 @@ button:disabled { cursor: default; opacity: .6; }
 .primary[data-enabled="true"] { background: #24232c; border-color: #544553; color: #f8f0eb; }
 .privacy, .notice { margin-top: .65rem; }
 .notice:empty { display: none; }
+#episode-site { margin-top: .7rem; padding-top: .65rem; border-top: 1px solid #423741; }
+#episode-site-heading { margin: 0; font-size: .9rem; overflow-wrap: anywhere; }
+#episode-site-status { margin: .3rem 0 .55rem; color: #d7cad2; font-size: .82rem; overflow-wrap: anywhere; }
 details { margin-top: .7rem; padding-top: .6rem; border-top: 1px solid #423741; color: #d7cad2; font-size: .82rem; }
 summary { cursor: pointer; width: fit-content; }
 label { display: block; margin-top: .55rem; }

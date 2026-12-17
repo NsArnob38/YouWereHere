@@ -1,4 +1,5 @@
 import { sendPlaybackEvent } from "./loopback-writer.js";
+import "./site-worker.js";
 
 type Sender = { id?: string; frameId?: number; tab?: { id?: number }; url?: string };
 type PlayerLabels = { category?: string; description?: string };
@@ -27,7 +28,13 @@ const chrome = (globalThis as typeof globalThis & { chrome: {
     onAdded: { addListener(listener: () => void): void };
     onRemoved: { addListener(listener: () => void): void };
   };
-  tabs: { query(filter: { url: string }): Promise<{ id?: number }[]> };
+  tabs: {
+    get(id: number): Promise<{ url?: string }>;
+    query(filter: { url: string }): Promise<{ id?: number }[]>;
+    onUpdated: { addListener(listener: (
+      id: number, change: { status?: string }, tab: { url?: string },
+    ) => void): void };
+  };
   scripting: {
     executeScript(injection: { target: { tabId: number }; files: string[] }): Promise<unknown>;
     executeScript(injection: {
@@ -91,6 +98,18 @@ chrome.runtime.onStartup.addListener(restoreSettings);
 chrome.runtime.onInstalled.addListener(restoreSettings);
 chrome.permissions.onAdded.addListener(restoreSettings);
 chrome.permissions.onRemoved.addListener(restoreSettings);
+chrome.tabs.onUpdated.addListener((tabId, change, tab) => {
+  if (change.status !== "complete" || !tab.url?.startsWith("https://www.youtube.com/")) return;
+  void changeSettings(async () => {
+    const { youtubeTrackingEnabled } = await chrome.storage.local.get("youtubeTrackingEnabled");
+    if (youtubeTrackingEnabled !== true || !await chrome.permissions.contains(access)) return;
+    if (!await isRegistered()) await registerObserver();
+    if (!(await chrome.tabs.get(tabId)).url?.startsWith("https://www.youtube.com/")) return;
+    await chrome.scripting.executeScript({
+      target: { tabId }, files: ["observer.js", "auto-start.js"],
+    });
+  }).catch(() => {});
+});
 restoreSettings();
 
 let nativeGrant: { grant: YouTubeGrant; expires: number } | null = null;

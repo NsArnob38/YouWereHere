@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
 
 from mediamark.api.security import Credential
+from mediamark.connectors.episode_covers import EpisodeCovers
 from mediamark.core.browser_bridge import ChromeBridge
 from mediamark.domain.playback import PlaybackError
 from mediamark.ingestion.events import PlaybackEventV1
@@ -44,10 +45,15 @@ class YouTubePairing:
         self.bridge = bridge
         self._lock = Lock()
         self._writer: tuple[str, Credential] | None = None
+        self._episode_writer: tuple[str, Credential] | None = None
 
     @property
     def writer(self) -> tuple[str, Credential] | None:
         return self._writer
+
+    @property
+    def episode_writer(self) -> tuple[str, Credential] | None:
+        return self._episode_writer
 
     def approve(
         self, extension_id: str, *, remember_port: int | None = None, restore: bool = False
@@ -63,18 +69,27 @@ class YouTubePairing:
                 device, connector = work.playback.local_connector(
                     "youtube", extension_id, self._intake.new_id()
                 )
+                episode_device, episode_connector = work.playback.local_connector(
+                    "anime_browser", extension_id, self._intake.new_id()
+                )
                 work.commit()
             credential = Credential(token_hex(32), frozenset({"events:write"}), device, connector)
-            self._writer = (f"chrome-extension://{extension_id}", credential)
+            origin = f"chrome-extension://{extension_id}"
+            episode = Credential(
+                token_hex(32), frozenset({"episodes:write"}), episode_device, episode_connector
+            )
+            self._writer = (origin, credential)
+            self._episode_writer = (origin, episode)
             if remember_port is not None and self.bridge is not None:
                 try:
                     if not restore:
                         self.bridge.register(extension_id)
-                    self.bridge.publish(self.grant(extension_id, credential, remember_port))
+                    self.bridge.publish(self.native_grant(extension_id, credential, remember_port))
                     if not restore:
                         self.bridge.allow()
                 except (OSError, PlaybackError):
                     self._writer = None
+                    self._episode_writer = None
                     raise
             return credential
 
@@ -105,6 +120,63 @@ class YouTubePairing:
             "connector_instance_id": writer.connector_instance_id,
         }
 
+    def native_grant(self, extension_id: str, writer: Credential, port: int):
+        grant = self.grant(extension_id, writer, port)
+        if self._episode_writer is not None:
+            grant["episode_writer"] = self.grant(extension_id, self._episode_writer[1], port)
+        return grant
+
+    def accept_episode(
+        self, event: PlaybackEventV1, credential: Credential, encoded_title: str | None,
+        page_path: str | None = None,
+    ) -> dict:
+        with self._lock:
+            if (
+                self._episode_writer is None
+                or self._episode_writer[1] is not credential
+                or event.source != "anime_browser"
+                or not re.fullmatch(
+                    r"(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*:[0-9a-f]{64}",
+                    event.source_item_key,
+                )
+                or event.device_id != credential.device_id
+                or event.connector_instance_id != credential.connector_instance_id
+            ):
+                raise PlaybackError("connector_denied", 403)
+            title = _observed_title(encoded_title, 180)
+            if (
+                not title
+                or not re.search(r"\b(?:s\d{1,3}\s*e\d{1,4}|(?:episode|ep\.?)\s*\d{1,4})\b", title, re.I)
+                or event.event_type not in {"snapshot", "seek"}
+                or event.observed_state != "paused"
+                or event.duration_ms is None
+                or not 300_000 <= event.duration_ms <= 43_200_000
+                or event.position_ms is None
+                or not 0 < event.position_ms <= event.duration_ms
+            ):
+                raise PlaybackError("invalid_episode_checkpoint", 422)
+            return self._intake.accept(
+                event, event.device_id, event.connector_instance_id, display_label=title,
+                episode_path=page_path,
+            )
+
+    def accept_cover(self, credential: Credential, key: str, image: bytes, covers: EpisodeCovers):
+        with self._lock:
+            if self._episode_writer is None or self._episode_writer[1] is not credential or (
+                not credential.device_id or not credential.connector_instance_id
+            ):
+                raise PlaybackError("connector_denied", 403)
+            if not key or len(key) > 512 or not covers.valid(image):
+                raise PlaybackError("invalid_episode_cover", 422)
+            with self._intake.uow() as work:
+                asset = work.playback.episode_asset(
+                    credential.device_id, credential.connector_instance_id, key
+                )
+            if asset is None:
+                raise PlaybackError("episode_unavailable", 404)
+            if not covers.put(asset, image):
+                raise PlaybackError("cover_storage_unavailable", 503)
+
     def accept(
         self, event: PlaybackEventV1, credential: Credential, encoded_title: str | None = None,
         encoded_channel: str | None = None, encoded_category: str | None = None,
@@ -133,12 +205,15 @@ class YouTubePairing:
     def disconnect(self) -> None:
         with self._lock:
             if self._writer is not None:
-                connector = self._writer[1].connector_instance_id
                 with self._intake.uow() as work:
-                    work.playback.disable_connector(connector)
-                    work.playback.recover_open(self._intake.clock(), connector)
+                    for writer in (self._writer, self._episode_writer):
+                        if writer is not None:
+                            connector = writer[1].connector_instance_id
+                            work.playback.disable_connector(connector)
+                            work.playback.recover_open(self._intake.clock(), connector)
                     work.commit()
                 self._writer = None
+                self._episode_writer = None
             if self.bridge is not None:
                 self.bridge.forget()
 

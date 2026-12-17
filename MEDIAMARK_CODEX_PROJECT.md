@@ -2,6 +2,8 @@
 
 > Status: Pre-implementation specification · Project: CSE327 Software Engineering + personal long-term application · Initial target: Windows desktop, local-first · Ultimate target: Windows + browser extension + Android + optional sync
 
+> Active scope since 2026-12-15 is Windows desktop and its YouTube browser extension. The original Android and cross-device sync proposals below are historical. See [ADR-045](docs/decisions/ADR-045-windows-desktop-focus.md).
+
 ## 1. Product vision
 
 MediaMark is a **local-first personal media operating system** that remembers what I watch and listen to across supported apps, identifies the media, preserves playback progress and history, and helps me rediscover shows, films, videos, and music. This is a **private personal-use application, not a commercial platform**.

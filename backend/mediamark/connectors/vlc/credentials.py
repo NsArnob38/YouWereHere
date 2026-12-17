@@ -32,6 +32,9 @@ class Credential(ctypes.Structure):
 
 
 class WindowsSecrets:
+    def __init__(self, *, read_limit: int = 1024):
+        self._read_limit = read_limit
+
     def _api(self):
         if sys.platform != "win32":
             raise PlaybackError("credential_store_unavailable", 503)
@@ -60,7 +63,7 @@ class WindowsSecrets:
             raise PlaybackError("credential_store_unavailable", 503)
         try:
             row = pointer.contents
-            if not 0 < row.CredentialBlobSize <= 1024 or row.CredentialBlobSize % 2:
+            if not 0 < row.CredentialBlobSize <= self._read_limit or row.CredentialBlobSize % 2:
                 raise PlaybackError("credential_store_unavailable", 503)
             return ctypes.string_at(row.CredentialBlob, row.CredentialBlobSize).decode("utf-16-le")
         except UnicodeError:

@@ -1,5 +1,23 @@
 # Prioritized development backlog
 
+## Current priority
+
+**B-086 Windows release verification** is in progress. Extracted 0.4.25 startup, database upgrade, bookmark recovery, and isolated native and extension checks passed. The next gate is a clean NSIS install and upgrade in a disposable Windows environment, followed by installed playback, live Chrome reconnection and timestamped YouTube resume. [Verification record](B086_WINDOWS_VERIFICATION.md)
+
+Android items B-081 and B-082 and cross-device sync items B-083 and B-090 are retired from active development. The Android portion of B-084 is historical. Windows account sign-in and Taste Wall remain in scope. [ADR-045](../decisions/ADR-045-windows-desktop-focus.md)
+
+**B-087 Cross-site anime bookmarks** is in progress. Chrome observes approved HTTPS players and delivers scoped checkpoints to Windows History. The existing catalog can link website and VLC sources to a shared bookmark. The next slice is proposing episode matches and applying a saved position when switching players. [ADR-046](../decisions/ADR-046-cross-site-anime-bookmarks.md)
+
+The 0.3.14 browser build improves discovery and approval of embedded player hosts. Independent capture from two approved sites passed in the Brave fixture. Live verification on the reported episode page remains open.
+
+The 0.3.15 browser build covers Blogger's nested player and verifies both approval and capture in the Brave fixture. Live Animepahe checkpoint verification remains open.
+
+The user's History screenshot confirms live Animepahe capture. The desktop development build groups its wrapped page titles with the existing show while keeping episode-specific bookmarks.
+
+Extension 0.3.16 generalizes B-087 player discovery to nested hosts and alternate servers. Verify additional live sites as examples become available. Automatic matching across different episode identities remains open.
+
+Windows 0.4.32 restores the missing main-window permission for same-site resume with extension 0.3.17. Verify installed launch and real site playback, including click-to-play players. Cross-site automatic matching remains open.
+
 All entries are unimplemented unless explicitly marked otherwise. Priority P0 blocks first VLC demo; P1 hardens it; P2 is later scope. Dependencies, rather than phase names alone, define execution order. Size S/M/L is relative, not a delivery date. One item is one bounded change unless split further.
 
 | ID | Priority / phase / size | Deliverable and acceptance | Depends on | Requirements |
@@ -124,3 +142,7 @@ The v0.4.14 local player follow-up adds native SRT/VTT selection and a track sel
 B-084 / FR-029 covers the startup welcome on Windows, offline guest entry, Google sign-in, existing email sign-in and device sign-out. Hosted end-to-end Google acceptance requires enabling the provider as documented in [ADR-043](../decisions/ADR-043-startup-account-choice.md).
 
 B-085 / FR-030 adds the Windows Profile Taste Wall and local YouTube channel/category capture. [ADR-044](../decisions/ADR-044-profile-taste-wall.md)
+
+Extension 0.3.18 follow-up for ADR-046 ? verify resume from installed History on live embedded players, including an initial reset and click-to-play.
+
+Verify extension 0.3.19 on live Next and Previous navigation with a stale tab title. Existing incorrectly labeled bookmarks remain separate pending review.

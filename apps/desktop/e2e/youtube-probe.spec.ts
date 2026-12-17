@@ -36,7 +36,7 @@ test("YouTube probe follows the selected player and rotates on same-tab navigati
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
   expect(manifest.permissions).toEqual(["activeTab", "scripting", "storage", "nativeMessaging"]);
   expect(manifest.host_permissions).toBeUndefined();
-  expect(manifest.optional_host_permissions).toEqual(["http://127.0.0.1/*", "https://www.youtube.com/*"]);
+  expect(manifest.optional_host_permissions).toEqual(["http://127.0.0.1/*", "https://www.youtube.com/*", "https://*/*"]);
   expect(manifest.content_scripts).toBeUndefined();
   // Give only the generated test copy a way to simulate extension-toolbar activation.
   manifest.content_scripts = [{
@@ -336,6 +336,12 @@ test("Chrome automatic observer writes scoped events and rediscovers a replaced 
       if (message.includes("Extension context invalidated")) invalidated.push(message);
     });
     await pageSession.send("Runtime.enable");
+    await worker.evaluate(async () => {
+      const chrome = (globalThis as typeof globalThis & {
+        chrome: { scripting: { unregisterContentScripts(filter: { ids: string[] }): Promise<void> } };
+      }).chrome;
+      await chrome.scripting.unregisterContentScripts({ ids: ["mediamark-youtube-observer"] });
+    });
     await page.goto(`https://www.youtube.com/watch?v=${nextId}`);
     const watchDocument = await page.evaluate(() => performance.timeOrigin);
     const video = page.locator("video");
