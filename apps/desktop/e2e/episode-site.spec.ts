@@ -10,6 +10,8 @@ const other = "https://other-episodes.example";
 const player = "https://episode-player.example";
 const wrapperHost = "https://wrapper.example";
 const streamHost = "https://stream.example";
+const autoHost = "https://new-wrapper.example";
+const autoStream = "https://new-stream.example";
 const episode = site + "/watch/8";
 
 function watchPage(heading: string, video: string) {
@@ -34,13 +36,14 @@ async function samplePosition(video: Locator, seconds: number) {
 }
 
 test("an opted-in website saves its episode in MediaMark History", async ({ request }, info) => {
+  test.setTimeout(90_000); // Browser restart, real-time checkpoints and nested player discovery.
   execFileSync(process.execPath, [resolve(project, "build.mjs")]);
   const extension = info.outputPath("extension");
   cpSync(resolve(project, "dist"), extension, { recursive: true });
   const manifestPath = resolve(extension, "manifest.json");
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
   // Grant only synthetic fixture hosts. The popup still has to opt in via the worker.
-  manifest.host_permissions = [site, other, player, wrapperHost, streamHost, "http://127.0.0.1"].map(origin => origin + "/*");
+  manifest.host_permissions = [site, other, player, wrapperHost, streamHost, autoHost, autoStream, "http://127.0.0.1"].map(origin => origin + "/*");
   manifest.background = { service_worker: "fixture-worker.js", type: "module" };
   writeFileSync(manifestPath, JSON.stringify(manifest));
   const popupPath = resolve(extension, "popup.html");
@@ -50,6 +53,10 @@ test("an opted-in website saves its episode in MediaMark History", async ({ requ
     chrome.tabs.query = async () => query({url: (sessionStorage.getItem("second-site") ? "${other}" : "${site}") + "/*"});
     chrome.permissions.request = async ({origins}) => {
       document.documentElement.dataset.requested = origins.join(",");
+      if (origins.join(",") === "https://*/*,http://127.0.0.1/*") {
+        await chrome.storage.local.set({ fixtureUniversal: true });
+        return true;
+      }
       return JSON.stringify(origins) === JSON.stringify(["${site}/*", "http://127.0.0.1/*"]) ||
         JSON.stringify(origins) === JSON.stringify(["${other}/*", "http://127.0.0.1/*"]) ||
         ["${player}/*", "${wrapperHost}/*", "${streamHost}/*"].some(origin =>
@@ -57,6 +64,10 @@ test("an opted-in website saves its episode in MediaMark History", async ({ requ
     };
     chrome.permissions.remove = async ({origins}) => {
       document.documentElement.dataset.removed = origins.join(",");
+      if (origins[0] === "https://*/*") {
+        await chrome.storage.local.set({ fixtureUniversal: false });
+        return true;
+      }
       return JSON.stringify(origins) === JSON.stringify(["${site}/*"]);
     };
     await import("./site-popup.js");
@@ -73,6 +84,9 @@ test("an opted-in website saves its episode in MediaMark History", async ({ requ
   const cover = readFileSync(coverPath).toString("base64");
   writeFileSync(resolve(extension, "fixture-worker.js"), `
     import "./pairing-worker.js";
+    const contains = chrome.permissions.contains.bind(chrome.permissions);
+    chrome.permissions.contains = async access => access.origins?.[0] === "https://*/*"
+      ? (await chrome.storage.local.get("fixtureUniversal")).fixtureUniversal === true : contains(access);
     chrome.runtime.sendNativeMessage = async (host, message) => {
       if (host !== "io.mediamark.youtube" || message.kind !== "youtube_grant") throw new Error("invalid discovery");
       const { fixtureGrant } = await chrome.storage.local.get("fixtureGrant");
@@ -137,6 +151,11 @@ test("an opted-in website saves its episode in MediaMark History", async ({ requ
       <iframe title="Nested playback" width="640" height="360"></iframe>` }));
     await context.route(`${streamHost}/embed/test`, route => route.fulfill({ contentType: "text/html", body:
       watchPage("Nested playback", video) }));
+    await context.route(`${autoHost}/wrapper`, route => route.fulfill({ contentType: "text/html", body:
+      `<button onclick="document.querySelector('iframe').src='${autoStream}/embed'">Start</button>
+       <iframe width="640" height="360"></iframe>` }));
+    await context.route(`${autoStream}/embed`, route => route.fulfill({ contentType: "text/html", body:
+      watchPage("Automatic player", video) }));
     await context.route(`${player}/video`, route => route.fulfill({
       contentType: "text/html", body: watchPage("Cross-origin player", video),
     }));
@@ -256,11 +275,14 @@ test("an opted-in website saves its episode in MediaMark History", async ({ requ
     await expect.poll(() => resumed.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThanOrEqual(754);
     await expect(reopenedPage).toHaveURL(episode);
     await expect.poll(() => resumed.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(755);
+    const beforeHide = await resumed.evaluate((video: HTMLVideoElement) => Math.floor(video.currentTime));
     await reopenedPage.close();
+    await expect.poll(async () => Number((await desktopPositions())[0][1])).toBeGreaterThanOrEqual(beforeHide);
+    const afterHide = await desktopPositions();
 
     await page.goto(episode + "?embedded=1");
     await playAndPause(page, 700);
-    expect(await desktopPositions()).toEqual([["Synthetic Series S02E08", 754]]);
+    expect(await desktopPositions()).toEqual(afterHide);
     await popup.reload();
     const allowPlayer = popup.getByRole("button", { name: "Allow player on episode-player.example" });
     await expect(popup.getByText(/This site uses an embedded player/)).toBeVisible();
@@ -356,8 +378,17 @@ test("an opted-in website saves its episode in MediaMark History", async ({ requ
     await samplePosition(playback, 800);
     await expect.poll(desktopPositions).toContainEqual(["Other Show Episode 1166 English Subbed", 800]);
     await secondSite.evaluate(() => history.pushState(null, "", "/other-show-episode-1167-english-subbed/"));
+    await popup.reload();
+    await expect(popup.locator("#episode-site-status")).toContainText("No save confirmed for this page");
+    await popup.close();
     await samplePosition(playback, 37);
     await expect.poll(desktopPositions).toContainEqual(["Other Show Episode 1167 English Subbed", 37]);
+    popup = await context.newPage();
+    await popup.goto(popupUrl);
+    await popup.evaluate(() => sessionStorage.setItem("second-site", "yes"));
+    await popup.reload();
+    await expect(popup.getByRole("button", { name: "Save current position" })).toHaveCount(0);
+    await expect(popup.locator("#episode-site-status")).toContainText("Saved in MediaMark · Other Show Episode 1167 English Subbed · 0:37");
     expect(await desktopPositions()).toContainEqual(["Other Show Episode 1166 English Subbed", 800]);
     await secondSite.goto(other + "/other-show-episode-1167-english-subbed/");
     await secondSite.evaluate(() => {
@@ -368,11 +399,65 @@ test("an opted-in website saves its episode in MediaMark History", async ({ requ
     await secondSite.evaluate(() => history.pushState(null, "", "/other-show-episode-1166-english-subbed/"));
     await playAndPause(secondSite, 810);
     await expect.poll(desktopPositions).toContainEqual(["Other Show Episode 1166 English Subbed", 810]);
+    await secondSite.goto(other + "/sky-harbor-season-2-episode-7-english-subbed/");
+    await secondSite.evaluate(() => {
+      document.title = document.querySelector("h1")!.textContent = "Sky Harbor Season 2 Episode 7 English Subbed";
+    });
+    await popup.reload();
+    await expect(popup.locator("#episode-site-status")).toContainText("No save confirmed for this page");
+    await popup.close();
+    await secondSite.locator("video").evaluate((video: HTMLVideoElement) => { video.currentTime = 1141; });
+    await expect.poll(desktopPositions).toContainEqual(["Sky Harbor Season 2 Episode 7 English Subbed", 1141]);
+    const direct = secondSite.locator("video");
+    await direct.evaluate((video: HTMLVideoElement) => video.play());
+    await expect.poll(async () => (await desktopPositions()).some(([name, seconds]) =>
+      name === "Sky Harbor Season 2 Episode 7 English Subbed" && Number(seconds) > 1141
+    ), { timeout: 10000 }).toBe(true);
+    const pausedAt = await direct.evaluate((video: HTMLVideoElement) => {
+      video.pause();
+      return Math.floor(video.currentTime);
+    });
+    await expect.poll(desktopPositions).toContainEqual(["Sky Harbor Season 2 Episode 7 English Subbed", pausedAt]);
+    popup = await context.newPage();
+    await popup.goto(popupUrl);
+    await popup.evaluate(() => sessionStorage.setItem("second-site", "yes"));
+    await popup.reload();
+    await expect(popup.getByRole("button", { name: "Save current position" })).toHaveCount(0);
+    await expect(popup.locator("#episode-site-status")).toContainText("Saved in MediaMark · Sky Harbor Season 2 Episode 7 English Subbed · 19:");
+    await popup.getByRole("button", { name: "Enable automatic player access" }).click();
+    await expect(popup.getByRole("button", { name: "Disable automatic player access" })).toBeEnabled();
+    await expect(popup.locator("html")).toHaveAttribute("data-requested", "https://*/*,http://127.0.0.1/*");
+    await popup.close();
+    await page.reload();
+    await playAndPause(page, 999);
+    expect(await secondsSaved()).not.toContain(999);
+    await secondSite.goto(other + "/watch/8?nested=1");
+    await secondSite.locator("iframe").evaluate((frame, src) => frame.setAttribute("src", src), autoHost + "/wrapper");
+    await wrapper.getByRole("button", { name: "Start" }).click();
+    await expect(playback).toBeVisible();
+    await playback.evaluate(async (video: HTMLVideoElement) => {
+      await video.play();
+      video.currentTime = 841;
+    });
+    await expect.poll(async () => (await secondsSaved())[0], { timeout: 11000 }).toBeGreaterThanOrEqual(841);
+    const automaticAt = await playback.evaluate((video: HTMLVideoElement) => {
+      video.pause();
+      return Math.floor(video.currentTime);
+    });
+    await expect.poll(desktopPositions).toContainEqual(["Other Show Episode 8 | Synthetic", automaticAt]);
+    popup = await context.newPage();
+    await popup.goto(popupUrl);
+    await popup.evaluate(() => sessionStorage.setItem("second-site", "yes"));
+    await popup.reload();
+    await expect(popup.locator("#episode-player-access")).toBeHidden();
+    await popup.getByRole("button", { name: "Disable automatic player access" }).click();
+    await expect(popup.getByRole("button", { name: "Allow player on new-wrapper.example" })).toBeVisible();
+    await samplePosition(playback, 888);
     await secondSite.close();
     backend.stdin.end();
     expect(await exited).toBe(0);
     const reopened = output[1] as { positions: number[]; episode_cover_count: number };
-    expect(reopened.positions.map(value => Math.floor(value / 1000)).sort((a, b) => a - b)).toEqual([49, 690, 733, 810]);
+    expect(reopened.positions.map(value => Math.floor(value / 1000)).sort((a, b) => a - b)).toEqual([49, 690, 810, automaticAt, pausedAt]);
     expect(reopened.episode_cover_count).toBe(1);
   } finally {
     backend.stdin.end();

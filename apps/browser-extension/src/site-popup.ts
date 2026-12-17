@@ -2,11 +2,14 @@ import { episodeSite } from "./site-origin.js";
 
 type SiteStatus = {
   tracking: boolean;
+  automatic: boolean;
   player?: string;
   latest: { label: string; position: number; desktopSaved?: boolean } | null;
 };
 const chrome = (globalThis as typeof globalThis & { chrome: {
-  tabs: { query(filter: { active: true; currentWindow: true }): Promise<{ id?: number; url?: string }[]> };
+  tabs: {
+    query(filter: { active: true; currentWindow: true }): Promise<{ id?: number; url?: string }[]>;
+  };
   permissions: {
     contains(access: { origins: string[] }): Promise<boolean>;
     request(access: { origins: string[] }): Promise<boolean>;
@@ -21,6 +24,8 @@ const toggle = document.querySelector<HTMLButtonElement>("#episode-site-toggle")
 const info = document.querySelector<HTMLElement>("#episode-site-status")!;
 const desktop = document.querySelector<HTMLButtonElement>("#episode-site-desktop")!;
 const playerAccess = document.querySelector<HTMLButtonElement>("#episode-player-access")!;
+const automaticPlayers = document.querySelector<HTMLButtonElement>("#automatic-players")!;
+const allHttps = { origins: ["https://*/*"] };
 const loopback = "http://127.0.0.1/*";
 
 async function showSite() {
@@ -33,11 +38,15 @@ async function showSite() {
   heading.textContent = site.host;
   panel.hidden = false;
   let tracking = false;
+  let automatic = false;
   let playerHost: string | undefined;
   async function refresh() {
     const result = await request("episode-site-status");
     if (typeof result !== "object" || result === null) throw new Error("Site status unavailable");
     tracking = result.tracking;
+    automatic = result.automatic;
+    automaticPlayers.textContent = automatic ? "Disable automatic player access" : "Enable automatic player access";
+    automaticPlayers.disabled = false;
     playerHost = result.player;
     playerAccess.hidden = !playerHost;
     if (playerHost) playerAccess.textContent = "Allow player on " + playerHost;
@@ -48,16 +57,38 @@ async function showSite() {
     } else if (result.latest) {
       const seconds = Math.floor(result.latest.position / 1000);
       const timestamp = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
-      const location = result.latest.desktopSaved ? "Saved in MediaMark" : "Saved in Chrome";
+      const location = result.latest.desktopSaved ? "Saved in MediaMark" : "Saved in browser only";
       info.textContent = location + " · " + result.latest.label + " · " + timestamp;
     } else {
-      info.textContent = tracking ? "Play a clearly labeled episode to save your position."
+      info.textContent = tracking ? "No save confirmed for this page yet. Progress saves automatically during playback."
         : "Save progress for labeled episodes on this site.";
     }
   }
 
   await refresh();
   toggle.disabled = false;
+  automaticPlayers.addEventListener("click", async () => {
+    automaticPlayers.disabled = true;
+    toggle.disabled = true;
+    try {
+      if (automatic) {
+        if (!await request("episode-auto-off")) throw new Error();
+        await chrome.permissions.remove(allHttps);
+      } else {
+        if (!await chrome.permissions.request({ origins: [...allHttps.origins, loopback] })) {
+          info.textContent = "Permission declined. You can still approve individual players.";
+          return;
+        }
+        if (!await request("episode-auto-on")) throw new Error();
+      }
+      await refresh();
+    } catch {
+      info.textContent = "Check MediaMark’s site permissions in your browser and reopen this popup.";
+    } finally {
+      automaticPlayers.disabled = false;
+      toggle.disabled = false;
+    }
+  });
   playerAccess.addEventListener("click", async () => {
     if (!playerHost) return;
     const host = playerHost;
@@ -94,14 +125,14 @@ async function showSite() {
     try {
       if (tracking) {
         if (!await request("episode-site-stop")) throw new Error("Stop failed");
-        if (!await chrome.permissions.remove(access).catch(() => false)) {
+        if (!automatic && !await chrome.permissions.remove(access).catch(() => false)) {
           await refresh();
           info.textContent = "Tracking stopped. You can remove remaining site access in Chrome.";
           return;
         }
       } else {
         // Chrome requires the permission request to start in the click handler.
-        if (!await chrome.permissions.request({ origins: [site.match, loopback] })) {
+        if (!automatic && !await chrome.permissions.request({ origins: [site.match, loopback] })) {
           info.textContent = "Chrome site access was declined.";
           return;
         }

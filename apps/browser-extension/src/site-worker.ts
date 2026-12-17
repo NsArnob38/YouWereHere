@@ -4,9 +4,10 @@ import { writeEpisode, writeEpisodeCover } from "./episode-writer.js";
 
 type Site = NonNullable<ReturnType<typeof episodeSite>>;
 type Bookmark = {
-  key: string; host: string; label: string; position: number; duration: number; desktopSaved?: boolean;
+  key: string; host: string; label: string; position: number; duration: number; desktopSaved?: boolean; pageKey?: string;
 };
 type SiteStorage = {
+  automaticPlayers?: boolean;
   episodeSiteBookmarks?: Bookmark[]; episodeSiteHosts?: string[]; episodePlayerHosts?: Record<string, string>;
   episodeNestedPlayerSites?: string[]; episodePlayerPaths?: Record<string, string[][]>;
 };
@@ -61,8 +62,17 @@ const episodeMarker = /\b(?:s\d{1,3}\s*e\d{1,4}|(?:episode|ep\.?)\s*\d{1,4})\b/i
 const coverAttempts = new Map<string, number>();
 let pending: Promise<void> = Promise.resolve();
 
+function hasUniversalGrant() {
+  return chrome.permissions.contains({ origins: ["https://*/*"] });
+}
+
+async function automaticPlayers() {
+  return (await chrome.storage.local.get("automaticPlayers")).automaticPlayers === true && await hasUniversalGrant();
+}
+
 chrome.permissions.onRemoved.addListener(() => {
   pending = pending.then(async () => {
+    if (!await hasUniversalGrant()) await chrome.storage.local.set({ automaticPlayers: false });
     const retained: string[] = [];
     for (const host of await hosts()) {
       const site = episodeSite("https://" + host);
@@ -132,7 +142,7 @@ async function inject(site: Site, tabId: number) {
   if (episodeSite((await chrome.tabs.get(tabId)).url)?.origin === site.origin) {
     // Chromium can reject a multi-frame injection if one frame is inaccessible.
     await chrome.scripting.executeScript({ target: { tabId }, files: ["site-observer.js"] });
-    if ((await playerPaths(site)).length) {
+    if ((await playerPaths(site)).length || await automaticPlayers()) {
       await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, files: ["site-observer.js"] })
         .catch(() => {});
     }
@@ -185,10 +195,25 @@ async function nextPlayer(site: Site, tabId: number, requestedHost?: string) {
   return null;
 }
 
-async function approvedPlayer(site: Site, origin: string, ancestors: unknown) {
+async function approvedPlayer(site: Site, origin: string, ancestors: unknown, tabId: number) {
   if (!Array.isArray(ancestors) || ancestors.at(-1) !== site.origin) return false;
   const origins = [...ancestors].reverse().concat(origin);
   const chain = origins.filter((host, index) => index > 0 && host !== origins[index - 1]);
+  if (chain.length > 6 || new Set(chain).size !== chain.length || chain.includes(site.origin)) return false;
+  if (await automaticPlayers()) {
+    // Follow the visible player in this tab. A broad grant never permanently
+    // adds a server to the list of manually trusted player paths.
+    let parent = site.origin;
+    for (const child of chain) {
+      if (typeof child !== "string" || episodeSite(child)?.origin !== child) return false;
+      const visible = await chrome.tabs.sendMessage(tabId, {
+        kind: "episode-player-probe", origin: parent,
+      }).catch(() => null);
+      if (visible !== child) return false;
+      parent = child;
+    }
+    return true;
+  }
   for (const path of await playerPaths(site)) {
     if (!samePath(path.map(host => "https://" + host), chain)) continue;
     const grants = await Promise.all(path.map(host => chrome.permissions.contains({ origins: ["https://" + host + "/*"] })));
@@ -231,7 +256,8 @@ async function episodeContext(sender: Sender, ancestors: unknown) {
   if (!site || !topUrl || !(await hosts()).includes(site.host) || !await allowed(site)) return null;
   const senderOrigin = sender.origin ?? (sender.url && new URL(sender.url).origin);
   if (senderOrigin === site.origin) return { site, topUrl, label: null };
-  if (!senderOrigin || !await approvedPlayer(site, senderOrigin, ancestors)) return null;
+  if (!senderOrigin || sender.tab?.id === undefined ||
+      !await approvedPlayer(site, senderOrigin, ancestors, sender.tab.id)) return null;
   const title = sender.tab?.title?.replace(/[\p{Cc}\p{Cf}\p{Cs}]/gu, " ").replace(/\s+/g, " ").trim();
   let label = title && title.length <= 180 && episodeMarker.test(title) &&
     /\p{L}/u.test(title.replace(episodeMarker, "")) ? title : episodePathLabel(topUrl);
@@ -246,20 +272,36 @@ async function bookmarks() {
   return (await chrome.storage.local.get(storageKey)).episodeSiteBookmarks ?? [];
 }
 
+async function digestKey(value: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
 async function popupAction(kind: string, tabId: number, host: unknown, playerHost: unknown) {
-  const site = episodeSite((await chrome.tabs.get(tabId)).url);
-  if (!site || site.host !== host) return false;
+  const { url } = await chrome.tabs.get(tabId);
+  const site = episodeSite(url);
+  if (!site || !url || site.host !== host) return false;
+  if (kind === "episode-auto-on" || kind === "episode-auto-off") {
+    const enabled = kind === "episode-auto-on";
+    if (enabled && !await hasUniversalGrant()) return false;
+    await chrome.storage.local.set({ automaticPlayers: enabled });
+    if (enabled) restoreSites();
+    return true;
+  }
   const tracked = await hosts();
   if (kind === "episode-site-status") {
+    const automatic = await automaticPlayers();
     const tracking = tracked.includes(site.host) && await allowed(site);
     let player: string | undefined;
     if (tracking) {
       await register(site);
       await inject(site, tabId).catch(() => {});
-      player = (await nextPlayer(site, tabId))?.child.host;
+      if (!automatic) player = (await nextPlayer(site, tabId))?.child.host;
     }
     const rows = await bookmarks();
-    return { tracking, player, latest: rows.find(row => row.host === site.host) ?? null };
+    const pageKey = await digestKey(JSON.stringify([host, new URL(url).pathname]));
+    const latest = tracking ? rows.find(row => row.host === site.host && row.pageKey === pageKey) : null;
+    return { tracking, automatic, player, latest: latest ?? null };
   }
   if (kind === "episode-player-start") {
     if (!tracked.includes(site.host) || !await allowed(site)) return false;
@@ -366,19 +408,20 @@ async function save(site: Site, tabId: number, senderUrl: string, message: Recor
   const path = new URL(senderUrl).pathname;
   if (path.length > 1024) return false;
   const fingerprint = JSON.stringify([site.host, path, label.toLowerCase()]);
-  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(fingerprint));
-  const key = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  const key = await digestKey(fingerprint);
+  const pageKey = await digestKey(JSON.stringify([site.host, path]));
   // Preserve existing source keys while removing site branding from display labels.
   const display = label.replace(/^watch\s+(?=.+\s(?:episode|ep\.?|s\d+e)\s*\d+.*\s[|–—-]\s.+$)/i, "");
   const bookmark = { key, host: site.host, label: display, position, duration };
+  const local = { ...bookmark, pageKey };
   const pagePath = /^\/[a-z0-9._~-][a-z0-9._~/-]{0,1022}$/i.test(path) ? path : undefined;
   const rows = await bookmarks();
   const recent = rows.filter(row => row.key !== key).slice(0, 249);
-  await chrome.storage.local.set({ episodeSiteBookmarks: [bookmark, ...recent] });
+  await chrome.storage.local.set({ episodeSiteBookmarks: [local, ...recent] });
   if (await chrome.permissions.contains({ origins: ["http://127.0.0.1/*"] }) &&
       await writeEpisode({ ...bookmark, pagePath }).catch(() => false)) {
     await chrome.storage.local.set({
-      episodeSiteBookmarks: [{ ...bookmark, desktopSaved: true }, ...recent],
+      episodeSiteBookmarks: [{ ...local, desktopSaved: true }, ...recent],
     });
     await saveCover(site, tabId, senderUrl, site.host + ":" + key).catch(() => {});
   }
@@ -390,16 +433,23 @@ chrome.runtime.onMessage.addListener((value, sender, reply) => {
   const message = value as Record<string, unknown>;
   let action: () => Promise<unknown>;
   if (sender.url === chrome.runtime.getURL("popup.html") && typeof message.kind === "string" &&
-      ["episode-site-status", "episode-site-start", "episode-site-stop", "episode-player-start"].includes(message.kind) &&
+      ["episode-site-status", "episode-site-start", "episode-site-stop", "episode-player-start",
+        "episode-auto-on", "episode-auto-off"].includes(message.kind) &&
       typeof message.tabId === "number" && Number.isSafeInteger(message.tabId)) {
     const { kind, tabId, host, playerHost } = message;
     action = () => popupAction(kind, tabId, host, playerHost);
   } else if (sender.tab?.id !== undefined && sender.frameId !== undefined &&
-      (message.kind === "episode-site-sample" || message.kind === "episode-site-context")) {
+      (message.kind === "episode-site-sample" || message.kind === "episode-site-context" ||
+        message.kind === "episode-frame-loaded")) {
     const tabId = sender.tab.id;
     action = async () => {
       const context = await episodeContext(sender, message.ancestors);
       if (!context) return false;
+      if (message.kind === "episode-frame-loaded") {
+        if (!await automaticPlayers()) return false;
+        await inject(context.site, tabId);
+        return true;
+      }
       let resumeMs = Number(/^#mediamark=(\d{1,8})$/.exec(new URL(context.topUrl).hash)?.[1] ?? 0);
       // The approved top document sees the launch fragment at document_start,
       // even when site scripts strip it before the player frame is created.

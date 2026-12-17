@@ -146,3 +146,8 @@ B-085 / FR-030 adds the Windows Profile Taste Wall and local YouTube channel/cat
 Extension 0.3.18 follow-up for ADR-046 ? verify resume from installed History on live embedded players, including an initial reset and click-to-play.
 
 Verify extension 0.3.19 on live Next and Previous navigation with a stale tab title. Existing incorrectly labeled bookmarks remain separate pending review.
+
+
+Verify extension 0.3.21 on live players with the popup closed, including pause, seek, tab changes and recovery after browser shutdown.
+
+Check extension 0.3.22 with real Chrome and Brave permission prompts, host changes, browser restart, disabling a site and revoking automatic player access.

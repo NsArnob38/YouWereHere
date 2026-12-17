@@ -4,7 +4,7 @@
     mediaMarkEpisodeObserver?: boolean;
     chrome: { runtime: {
       id: string;
-      sendMessage(sample: (Sample | { kind: "episode-site-context" }) & { ancestors: string[] }): Promise<boolean | { label: string | null; resumeMs?: number; path: string }>;
+      sendMessage(sample: (Sample | { kind: "episode-site-context" | "episode-frame-loaded" }) & { ancestors: string[] }): Promise<boolean | { label: string | null; resumeMs?: number; path: string }>;
       onMessage: {
         addListener(listener: (message: { kind?: string; origin?: string }, sender: { id?: string }, reply: (origin: string | null) => void) => void): void;
         removeListener(listener: (message: { kind?: string; origin?: string }, sender: { id?: string }, reply: (origin: string | null) => void) => void): void;
@@ -94,15 +94,19 @@
     return [root, ...embedded];
   }
 
-  function activate(target: EventTarget | undefined) {
+  function activate(target: EventTarget | undefined, allowPaused = false) {
     const label = episodeLabel();
     if (!label) return;
     const players = playerDocuments(document).flatMap(doc => [...doc.querySelectorAll("video")]).filter(candidate);
     if (players.length !== 1) return;
     const [video] = players;
-    if ((target !== undefined && video !== target) || video.paused || !video.currentSrc) return;
+    if ((target !== undefined && video !== target) || !video.currentSrc) return;
+    // Discover playing videos only. A paused checkpoint requires a pause or
+    // seek observed after opt-in, never a position from before consent.
     const pending = pendingResume();
+    if (video.paused && !allowPaused) return;
     if (pending) {
+      if (video.paused || allowPaused) return;
       const seconds = pending / 1000;
       if (seconds > video.duration || video.seeking) return;
       const now = performance.now();
@@ -136,6 +140,7 @@
         .catch(() => null);
     current = { video, label, page: pageIdentity(), media: video.currentSrc, path };
     last = null;
+    if (allowPaused || video.paused) capture(video);
   }
 
   async function deliver() {
@@ -150,14 +155,14 @@
         if (await world.chrome.runtime.sendMessage({ ...bound, ancestors }) === true && current?.path === sample.path) last = bound;
       }
     } catch {
-      // Reloading the extension can invalidate the old script context.
-      lifetime.abort();
+      // A sleeping worker can drop a message without invalidating the tab.
+      if (!world.chrome.runtime.id) lifetime.abort();
     } finally {
       sending = false;
     }
   }
 
-  function capture(target: EventTarget | undefined) {
+  function snapshot(target: EventTarget | undefined) {
     if (!current || (target !== undefined && current.video !== target)) return;
     const { video, label, page, media } = current;
     if (!video.isConnected || page !== pageIdentity() || media !== video.currentSrc ||
@@ -166,8 +171,14 @@
       return;
     }
     const position = Math.min(Math.round(video.currentTime * 1000), Math.round(video.duration * 1000));
-    if (!Number.isSafeInteger(position) || position <= 0 || video.seeking || last?.position === position) return;
-    queued = { kind: "episode-site-sample", label, position, duration: Math.round(video.duration * 1000), path: current.path };
+    if (!Number.isSafeInteger(position) || position <= 0 || video.seeking) return;
+    return { kind: "episode-site-sample" as const, label, position, duration: Math.round(video.duration * 1000), path: current.path };
+  }
+
+  function capture(target: EventTarget | undefined) {
+    const sample = snapshot(target);
+    if (!sample || last?.position === sample.position) return;
+    queued = sample;
     if (!sending) void deliver();
   }
 
@@ -176,11 +187,18 @@
   }
 
   function onCheckpoint(event: Event) {
+    // A player may already be paused when the observer attaches. Seeking
+    // while paused does not emit playing, so bind on the first seek as well.
+    if (!current && event.target && (event.type === "seeked" || event.type === "pause")) {
+      activate(event.target, true);
+      return;
+    }
     capture(event.target ?? undefined);
   }
 
   function attachPlayers() {
     for (const doc of playerDocuments(document)) {
+      doc.addEventListener("load", onFrameLoad, options);
       doc.addEventListener("playing", onPlaying, options);
       for (const type of ["pause", "seeked", "ended"]) {
         doc.addEventListener(type, onCheckpoint, options);
@@ -204,15 +222,35 @@
     }
     if (sender.id !== world.chrome.runtime.id || message?.kind !== "episode-player-probe" ||
         message.origin !== location.origin) return;
+    reply(dominantFrame()?.origin ?? null);
+  }
+
+  function dominantFrame() {
     const frames = playerDocuments(document).flatMap(doc => [...doc.querySelectorAll("iframe")])
       .filter(frame => frame.src && !frame.contentDocument &&
         frame.ownerDocument.defaultView?.getComputedStyle(frame).visibility === "visible")
       .map(frame => ({ frame, box: frame.getBoundingClientRect() }))
       .filter(({ box }) => box.width >= 240 && box.height >= 135)
-      .map(({ frame, box }) => ({ origin: URL.canParse(frame.src) ? new URL(frame.src).origin : null, area: box.width * box.height }))
+      .map(({ frame, box }) => ({ frame, origin: URL.canParse(frame.src) ? new URL(frame.src).origin : null, area: box.width * box.height }))
       .sort((a, b) => b.area - a.area);
     const [largest, next] = frames;
-    reply(largest && (!next || largest.area >= next.area * 1.5) ? largest.origin ?? null : null);
+    return largest && (!next || largest.area >= next.area * 1.5) ? largest : null;
+  }
+
+  let previousFrame: HTMLIFrameElement | undefined;
+  let previousSource: string | undefined;
+  function discoverFrame() {
+    const frame = dominantFrame()?.frame;
+    if (frame === previousFrame && frame?.src === previousSource) return;
+    previousFrame = frame;
+    previousSource = frame?.src;
+    if (frame) void world.chrome.runtime.sendMessage({ kind: "episode-frame-loaded", ancestors }).catch(() => {});
+  }
+
+  function onFrameLoad(event: Event) {
+    if ((event.target as Element | null)?.localName !== "iframe") return;
+    if (event.target === previousFrame) previousFrame = undefined;
+    discoverFrame();
   }
 
   async function observe() {
@@ -228,18 +266,24 @@
     world.chrome.runtime.onMessage.addListener(probePlayer);
     lifetime.signal.addEventListener("abort", () => world.chrome.runtime.onMessage.removeListener(probePlayer), { once: true });
     attachPlayers();
+    discoverFrame();
     const discovery = window.setInterval(() => {
       attachPlayers();
+      discoverFrame();
       if (!current?.video.isConnected) activate(undefined);
     }, 1000);
     const checkpoints = window.setInterval(() => {
-      if (current && !current.video.paused && !current.video.ended) capture(undefined);
+      if (current && !sending && !current.video.ended) capture(undefined);
     }, 5000);
     lifetime.signal.addEventListener("abort", () => {
       window.clearInterval(discovery);
       window.clearInterval(checkpoints);
     }, { once: true });
     document.addEventListener("load", attachPlayers, options);
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) capture(undefined);
+    }, options);
+    window.addEventListener("pagehide", () => capture(undefined), options);
     activate(undefined);
   }
   void observe().catch(() => {});

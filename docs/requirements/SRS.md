@@ -169,3 +169,8 @@ On approved HTTPS episode sites, the extension should discover embedded HTML5 pl
 Episode resume must tolerate a stripped launch fragment and an early player reset without replacing the bookmark with startup samples.
 
 When an approved site switches episodes in the same tab, a single explicit episode marker in its URL path takes priority over a stale heading or tab number. Reject late checkpoints for a previous episode path.
+
+
+On approved sites, automatically checkpoint during playback, on pause, seek and end with the popup closed. Show only the current path?s save status and distinguish browser storage from desktop confirmation.
+
+Users may grant HTTPS access once per browser profile to discover new embedded players on explicitly enabled episode sites. Require no additional player approvals in this mode. Keep site-level opt-in, automatic access revocation and the narrower per-player mode.

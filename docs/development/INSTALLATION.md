@@ -79,3 +79,9 @@ Use the same installer after closing MediaMark. Closing a player while it is loa
 ## Audio preparation after restart (v0.3.2)
 
 If the player reports Could not prepare this file after restarting MediaMark, install v0.3.2 with the same setup EXE after closing the app. This fixes MediaMark rejecting its own Windows audio-cache marker. Keep installed VLC available, then try Play here again. No cache deletion, reimport or VLC setup is required. Actual native audio remains a user check.
+
+## Automatic player access for episode sites
+
+Open the extension on an HTTPS episode page and select **Enable automatic player access**. Review the browser request for all HTTPS sites and local desktop access. This one-time setting applies to that browser profile. Select **Track this site** once for each site you want to track. Sites already enabled keep their setting. New visible embedded players can then save automatically. Refresh existing episode tabs after updating the extension.
+
+Use **Stop tracking this site** to exclude one site. Use **Disable automatic player access** to remove broad access and return to individual player approvals. If the browser removes a site permission, re-enable that site. YouTube tracking has its own switch.

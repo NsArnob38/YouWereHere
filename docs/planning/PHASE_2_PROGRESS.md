@@ -367,3 +367,9 @@ Windows 0.4.32 fixes a missing Tauri permission that blocked both episode launch
 Extension 0.3.18 reproduced the startup reset failure on the previous code in isolated Brave. The updated Brave fixture passed with a forced reset at 12:34 and a nested player at 12:13 after fragment removal. Live site confirmation remains open. [ADR-046](../decisions/ADR-046-cross-site-anime-bookmarks.md)
 
 Extension 0.3.19 corrects episode numbers from the top-level path before saving and binds embedded checkpoints to the path at playback. The Brave fixture verified same-tab navigation with a stale title and reuse of the corrected bookmark after a fresh load. [ADR-046](../decisions/ADR-046-cross-site-anime-bookmarks.md)
+
+Extension 0.3.20 scopes popup status to the current page and adds paused seek capture and Save current position. Isolated Brave verified a paused 19:01 checkpoint after a show change, manual saves on nested and direct players, and persistence after reopening storage. [ADR-046](../decisions/ADR-046-cross-site-anime-bookmarks.md)
+
+Extension 0.3.21 removes the manual save action. Isolated Brave verified automatic periodic and paused saves without opening the popup during playback, tab close delivery, pre-consent exclusion and restart persistence. [ADR-046](../decisions/ADR-046-cross-site-anime-bookmarks.md)
+
+Extension 0.3.22 adds automatic player access for opted-in sites. Isolated Brave and Chromium passed with simulated permission grants, previously unknown nested hosts, an excluded site, automatic checkpoints and return to manual approval after disabling the option. Native browser prompts and live site behavior still need confirmation. [ADR-046](../decisions/ADR-046-cross-site-anime-bookmarks.md)

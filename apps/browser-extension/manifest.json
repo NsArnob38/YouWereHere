@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "MediaMark for YouTube",
-  "version": "0.3.19",
+  "version": "0.3.22",
   "description": "Track YouTube and save episode progress on approved sites.",
   "permissions": ["activeTab", "scripting", "storage", "nativeMessaging"],
   "optional_host_permissions": ["http://127.0.0.1/*", "https://www.youtube.com/*", "https://*/*"],
